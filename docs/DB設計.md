@@ -1,0 +1,315 @@
+# DB設計：Raise Timeline
+
+- 版：v0.1
+- 作成日：2026-12-22
+- ステータス：たたき台（ユーザーの確認待ち）
+- 親ドキュメント：[要件定義書](要件定義書.md)
+
+データベース（PostgreSQL 17）に、何をどう保存するかをまとめる。
+
+---
+
+## 1. 方針
+
+### 1.1 ID
+
+- ID は、自動で増える整数（`bigint`）
+  - `likes` だけは ID を持たず、ユーザーと投稿の組を主キーにする
+- 新しい投稿ほど ID が大きい
+  - タイムラインは ID の大きい順に並べる
+  - 続きは「この ID より小さいもの」で読む（カーソル方式）
+
+### 1.2 日時
+
+- `timestamptz`（時差つき）で、世界標準時（UTC）で保存する
+- 画面で日本時間に直して出す
+
+### 1.3 いいね数・コメント数（要件定義書の Q14）
+
+- `posts` に `like_count` と `comment_count` を持つ
+- いいね・コメントを増やす・減らすときに、
+  同じトランザクションで数も ±1 する
+  - `UPDATE posts SET like_count = like_count + 1`
+  - データベースの中で足すので、同時に押されてもずれない
+- 理由：タイムラインを開くたびに数えると、
+  投稿が多いほど遅くなる
+
+### 1.4 フォロー数・フォロワー数
+
+- 保存しない。プロフィールを開いたときに数える
+- `follows` に索引を付けるので、速く数えられる
+- 理由：プロフィールはタイムラインほど開かれない。
+  保存しないほうがずれない
+- 遅くなったら、`users` に数を持つ形へ変える
+
+### 1.5 削除
+
+- 投稿を消すと、そのいいねとコメントも消える
+  - 外部キーの `ON DELETE CASCADE`
+- 画像は、データベースの削除が終わってから S3 から消す
+- 退会は作らないので、ユーザーは消さない
+
+### 1.6 画像
+
+- 画像そのものは S3 に置く
+- データベースには、S3 の中の名前（キー）だけを保存する
+  - 例：`posts/8f3c…e1.webp`、`icons/2b9a…77.webp`
+
+### 1.7 文字の大小
+
+- メールアドレスは、小文字にそろえて保存する
+- ユーザーIDは、小文字しか使えない（入力チェック）
+
+### 1.8 テーブルの作り方
+
+- Flyway で作る（`V1__create_users.sql` など）
+- 前回の TaskBoard と同じやり方
+
+---
+
+## 2. ER図
+
+```mermaid
+erDiagram
+    users ||--o{ posts : "投稿する"
+    users ||--o{ likes : "いいねする"
+    posts ||--o{ likes : "いいねされる"
+    users ||--o{ comments : "コメントする"
+    posts ||--o{ comments : "コメントされる"
+    users ||--o{ follows : "フォローする側"
+    users ||--o{ follows : "フォローされる側"
+
+    users {
+        bigint id PK
+        varchar handle UK "ユーザーID"
+        varchar display_name "表示名"
+        varchar email UK
+        varchar password_hash
+        varchar bio "自己紹介"
+        varchar icon_key "S3のキー"
+        int failed_login_count
+        timestamptz locked_until
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    posts {
+        bigint id PK
+        bigint user_id FK
+        varchar body "本文"
+        varchar image_key "S3のキー"
+        int like_count
+        int comment_count
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz edited_at
+    }
+    likes {
+        bigint user_id PK,FK
+        bigint post_id PK,FK
+        timestamptz created_at
+    }
+    comments {
+        bigint id PK
+        bigint post_id FK
+        bigint user_id FK
+        varchar body "本文"
+        timestamptz created_at
+    }
+    follows {
+        bigint id PK
+        bigint follower_id FK "フォローする人"
+        bigint followee_id FK "フォローされる人"
+        timestamptz created_at
+    }
+```
+
+- セッションのテーブル（3.6）は、図から外している
+
+---
+
+## 3. テーブル定義
+
+### 3.1 users（ユーザー）
+
+#### 列
+
+- `id`：bigint、主キー、自動で増える
+- `handle`：varchar(15)、必須、重複不可
+  - ユーザーID。小文字の英字・数字・`_` で3〜15字
+- `display_name`：varchar(50)、必須
+- `email`：varchar(254)、必須、重複不可
+- `password_hash`：varchar(100)、必須
+  - BCrypt で変換したもの
+- `bio`：varchar(160)、必須、最初は空の文字
+- `icon_key`：varchar(255)、なくてもよい
+  - ないときは、人型のアイコンを出す
+- `failed_login_count`：int、必須、最初は 0
+- `locked_until`：timestamptz、なくてもよい
+  - この時刻まではログインできない
+- `created_at`：timestamptz、必須
+- `updated_at`：timestamptz、必須
+
+#### 決まり（制約）
+
+- `handle` は、正規表現 `^[a-z0-9_]{3,15}$` に合うこと
+- `failed_login_count` は 0 以上
+
+#### 索引
+
+- `handle`（重複不可の索引）
+- `email`（重複不可の索引）
+- 検索用：`handle` と `display_name` に、
+  部分一致を速くする索引（pg_trgm の GIN 索引）
+
+---
+
+### 3.2 posts（投稿）
+
+#### 列
+
+- `id`：bigint、主キー、自動で増える
+- `user_id`：bigint、必須、`users.id` を指す
+- `body`：varchar(280)、必須
+- `image_key`：varchar(255)、なくてもよい
+- `like_count`：int、必須、最初は 0
+- `comment_count`：int、必須、最初は 0
+- `created_at`：timestamptz、必須
+- `updated_at`：timestamptz、必須
+- `edited_at`：timestamptz、なくてもよい
+  - 編集したら時刻が入る。入っていれば「編集済み」
+
+#### 決まり（制約）
+
+- `body` は空でないこと
+- `like_count` と `comment_count` は 0 以上
+
+#### 索引
+
+- `user_id` と `id`（新しい順）
+  - プロフィールの投稿一覧と、「フォロー中」に使う
+- 「すべて」は主キー `id` の索引を使う
+
+---
+
+### 3.3 likes（いいね）
+
+#### 列
+
+- `user_id`：bigint、必須、`users.id` を指す
+- `post_id`：bigint、必須、`posts.id` を指す
+  - 投稿が消えたら、いっしょに消える
+- `created_at`：timestamptz、必須
+
+#### 決まり（制約）
+
+- 主キーは `user_id` と `post_id` の組
+  - 同じ人が同じ投稿に2回いいねできない
+
+#### 索引
+
+- `post_id`（投稿の削除を速くする）
+
+---
+
+### 3.4 comments（コメント）
+
+#### 列
+
+- `id`：bigint、主キー、自動で増える
+- `post_id`：bigint、必須、`posts.id` を指す
+  - 投稿が消えたら、いっしょに消える
+- `user_id`：bigint、必須、`users.id` を指す
+- `body`：varchar(280)、必須
+- `created_at`：timestamptz、必須
+
+#### 決まり（制約）
+
+- `body` は空でないこと
+
+#### 索引
+
+- `post_id` と `id`（古い順の一覧に使う）
+
+---
+
+### 3.5 follows（フォロー）
+
+#### 列
+
+- `id`：bigint、主キー、自動で増える
+  - 一覧の続きを読むカーソルに使う
+- `follower_id`：bigint、必須、`users.id` を指す
+  - フォローする人
+- `followee_id`：bigint、必須、`users.id` を指す
+  - フォローされる人
+- `created_at`：timestamptz、必須
+
+#### 決まり（制約）
+
+- `follower_id` と `followee_id` の組は重複不可
+  - 同じ人を2回フォローできない
+- `follower_id` と `followee_id` は違うこと
+  - 自分はフォローできない
+
+#### 索引
+
+- `follower_id` と `id`（フォロー中の一覧と数）
+- `followee_id` と `id`（フォロワーの一覧と数）
+- 一覧は `id` の大きい順（新しくフォローした順）
+
+---
+
+### 3.6 spring_session・spring_session_attributes
+
+- ログインの状態（セッション）を保存する
+- Spring Session JDBC が決めた形をそのまま使う
+- テーブルは Flyway で作る（Spring Session の見本の SQL を使う）
+- 期限切れのセッションは、Spring Session が自動で消す
+
+---
+
+## 4. よく使う読み方
+
+### 4.1 「すべて」のタイムライン
+
+- `posts` を `id` の大きい順に20件
+- 続きは `id < 前回の最後の id` を付ける
+
+### 4.2 「フォロー中」のタイムライン
+
+- 投稿した人が、次のどちらかの投稿
+  - 自分がフォローしている人（`follows`）
+  - 自分
+- `id` の大きい順に20件
+
+### 4.3 自分がいいねしたか
+
+- 読んだ20件の投稿 ID で、`likes` をまとめて1回で調べる
+- 1件ずつ調べない（N+1 問題を避ける）
+
+### 4.4 投稿した人の名前とアイコン
+
+- 20件分の `users` を、まとめて1回で読む
+
+---
+
+## 5. 見本データ
+
+- 開発とテストのために、次の量を入れられるようにする
+  - ユーザー：1万人
+  - 投稿：1万件以上
+  - フォロー・いいね・コメント：数万件
+- 作り方は、開発環境を作るときに決める
+
+---
+
+## 6. ブラウザに保存するもの
+
+- タイムラインで最後に見ていたタブ（localStorage）
+- ログインの状態は Cookie（セッションの番号だけ）
+
+---
+
+## 7. 変更履歴
+
+- v0.1（2026-12-22）：たたき台を作成

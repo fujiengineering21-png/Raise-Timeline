@@ -1,0 +1,46 @@
+# Claude Code の個人用の設定（許可リストなど）。GitHub には上げない
+.claude/settings.local.json
+
+# ブラウザ確認ツール（Playwright）が出す作業記録
+.playwright-mcp/
+
+# データベースのパスワードなど、秘密の設定（見本の .env.example だけは GitHub に上げる）
+.env
+.env.*
+!.env.example
+
+# Terraform の記録（AWS の資源の一覧）と、個人の値（自分の IP など）。GitHub には上げない
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
+# 本番用の設定（接続先の RDS など）。GitHub には上げない（見本の .example だけを上げる）
+backend/src/main/resources/application-production.yml
+
+# 鍵のファイル（SSH の秘密鍵・証明書の鍵・AWS の鍵）。リポジトリに置いても GitHub には上げない
+# 鍵はふだん ~/.ssh や ~/.aws に置く。これは間違って置いたときの守り
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.aws/
+credentials.json
+
+# 作られる出力（コードから作り直せるもの）
+node_modules/
+dist/
+build/
+coverage/
+.gradle/
+__pycache__/
+*.pyc
+
+# Mac とエディタが作るファイル
+.DS_Store
+.idea/
+*.log
