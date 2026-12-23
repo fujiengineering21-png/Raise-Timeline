@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Raise Timeline（モック）</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="layout">
+    <nav id="nav" class="nav" aria-label="メニュー"></nav>
+    <main id="main" class="main" tabindex="-1"></main>
+  </div>
+
+  <!-- スマホ幅だけに出る「投稿する」の丸いボタン -->
+  <button id="fab" class="fab" type="button" aria-label="投稿する" hidden>＋</button>
+
+  <!-- 本物のアプリにはない、確かめるための道具 -->
+  <aside id="mock-panel" class="mock-panel" aria-label="モック用パネル"></aside>
+
+  <div id="modals"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!-- 読み込む順番に意味がある（あとのファイルが、前のファイルの部品を使う） -->
+  <script src="js/data.js"></script>
+  <script src="js/validate.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/parts.js"></script>
+  <script src="js/router.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/post.js"></script>
+  <script src="js/profile.js"></script>
+  <script src="js/follow.js"></script>
+  <script src="js/search.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
