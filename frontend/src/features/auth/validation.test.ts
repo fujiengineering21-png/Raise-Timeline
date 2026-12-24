@@ -28,6 +28,16 @@ describe('メールアドレス', () => {
     expect(checkEmail('ta ro@example.com')).toBe('メールアドレスの形が正しくありません')
     expect(checkEmail('taro\u0000@example.com')).toBe('メールアドレスに使えない文字が入っています')
   })
+
+  it('前後の NBSP・全角の空白は取って通し、途中の NBSP・ゼロ幅の空白は断る', () => {
+    expect(checkEmail('taro@example.com\u00a0')).toBeNull()
+    expect(checkEmail('\u3000taro@example.com\ufeff')).toBeNull()
+    expect(checkEmail('\u00a0\u3000')).toBe('メールアドレスを入れてください')
+    expect(checkEmail('taro\u00a0@example.com')).toBe('メールアドレスの形が正しくありません')
+    expect(checkEmail('ta\u200bro@example.com')).toBe('メールアドレスの形が正しくありません')
+    expect(checkEmail('\u200btaro@example.com')).toBe('メールアドレスの形が正しくありません')
+    expect(checkEmail('taro@exa\u200dmple.com')).toBe('メールアドレスの形が正しくありません')
+  })
 })
 
 describe('パスワード', () => {
@@ -76,6 +86,8 @@ describe('表示名', () => {
     expect(checkDisplayName('あ'.repeat(50))).toBeNull()
     expect(checkDisplayName('あ'.repeat(51))).toBe('表示名は50文字以内にしてください')
     expect(checkDisplayName('   ')).toBe('表示名を入れてください')
+    expect(checkDisplayName('\u00a0太郎\u00a0')).toBeNull()
+    expect(checkDisplayName(`${'あ'.repeat(50)}\u00a0`)).toBeNull()
   })
 
   it('見えない文字だけ・制御文字は断る', () => {
@@ -88,6 +100,7 @@ describe('ログインの欄', () => {
   it('空かどうかだけを見る', () => {
     expect(checkLoginEmail(' ')).toBe('メールアドレスを入れてください')
     expect(checkLoginEmail('x')).toBeNull()
+    expect(checkLoginEmail('\u00a0\u3000')).toBe('メールアドレスを入れてください')
     expect(checkLoginPassword('')).toBe('パスワードを入れてください')
     expect(checkLoginPassword(' ')).toBeNull()
   })

@@ -42,6 +42,13 @@ class LoginRequestValidationTest {
     }
 
     @Test
+    @DisplayName("メールアドレスの前後の NBSP・全角の空白も取り、小文字にそろえる（登録と同じ）")
+    void emailInvisibleEdgesAreTrimmed() {
+        assertThat(new LoginRequest("\u3000Taro@Example.com\u00A0", "password1").email())
+                .isEqualTo("taro@example.com");
+    }
+
+    @Test
     @DisplayName("ログに出しても、メールアドレスとパスワードは伏せる")
     void toStringHidesSecrets() {
         assertThat(new LoginRequest("taro@example.com", "password1").toString())

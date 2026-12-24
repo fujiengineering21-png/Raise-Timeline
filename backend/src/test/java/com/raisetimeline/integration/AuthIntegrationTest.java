@@ -100,6 +100,33 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
+    @DisplayName("後ろに NBSP の付いたメールアドレスは取り除いて登録し、見た目が同じアドレスは 409 で断る")
+    void nbspEmailIsSameAddress() throws Exception {
+        signup("taro@example.com\\u00a0", "password1", "taro")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.user.handle").value("taro"));
+        assertThat(jdbc.queryForObject("SELECT email FROM users", String.class))
+                .isEqualTo("taro@example.com");
+
+        signup("taro@example.com", "password1", "jiro")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.fields.email").value("このメールアドレスはすでに使われています"));
+        signup("\\u3000taro@example.com", "password1", "saburo").andExpect(status().isConflict());
+        login("taro@example.com", "password1").andExpect(status().isOk());
+        login("taro@example.com\\u00a0", "password1").andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isOne();
+    }
+
+    @Test
+    @DisplayName("途中にゼロ幅の空白が入ったメールアドレスは 400 で断る")
+    void zeroWidthEmailIsBadRequest() throws Exception {
+        signup("ta\\u200bro@example.com", "password1", "taro")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fields.email").value("メールアドレスの形が正しくありません"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
+    }
+
+    @Test
     @DisplayName("AC-103：同じユーザーIDは 409 で断る")
     void duplicateHandleIsConflict() throws Exception {
         signup("taro@example.com", "password1", "taro").andExpect(status().isCreated());

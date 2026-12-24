@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { fail } from '../../test/fixtures'
+import { authResponse, fail, ok } from '../../test/fixtures'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 
@@ -28,6 +28,23 @@ describe('S-02 ログイン画面', () => {
 
     expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
     expect(screen.getByText('太郎')).toBeInTheDocument()
+  })
+
+  it('メールアドレスの前後の NBSP・全角の空白は、取ってから送る（パスワードはそのまま）', async () => {
+    let sent: unknown
+    server.use(
+      http.post('/api/auth/login', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(ok(authResponse()))
+      }),
+    )
+    const user = await openLogin()
+    await user.type(screen.getByLabelText('メールアドレス'), '\u3000taro@example.com\u00a0')
+    await user.type(screen.getByLabelText('パスワード'), 'password1 ')
+    await user.click(screen.getByRole('button', { name: 'ログイン' }))
+
+    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(sent).toEqual({ email: 'taro@example.com', password: 'password1 ' })
   })
 
   it('ほかのサイトの next には移らず、トップへ移る', async () => {

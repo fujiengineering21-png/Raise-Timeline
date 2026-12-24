@@ -66,6 +66,39 @@ class SignupRequestValidationTest {
     }
 
     @Test
+    @DisplayName("メールアドレスの前後の NBSP・全角の空白・BOM なども取る（画面と同じ決まり）")
+    void emailInvisibleEdgesAreTrimmed() {
+        for (String email :
+                new String[] {
+                    "taro@example.com\u00A0",
+                    "\u3000taro@example.com",
+                    "\uFEFFtaro@example.com\u0085"
+                }) {
+            SignupRequest request = new SignupRequest(email, "password1", "taro", "太郎");
+            assertThat(request.email()).isEqualTo("taro@example.com");
+            assertThat(badFields(request)).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("メールアドレスの途中に NBSP やゼロ幅の空白があれば、形が正しくない")
+    void emailInnerInvisibleCharsFail() {
+        assertThat(messages(withEmail("taro\u00A0@example.com")))
+                .containsExactly("メールアドレスの形が正しくありません");
+        assertThat(messages(withEmail("ta\u200Bro@example.com")))
+                .containsExactly("メールアドレスの形が正しくありません");
+        assertThat(messages(withEmail("\u200Btaro@example.com")))
+                .containsExactly("メールアドレスの形が正しくありません");
+    }
+
+    @Test
+    @DisplayName("表示名の前後の NBSP も取る")
+    void displayNameNbspIsTrimmed() {
+        SignupRequest request = new SignupRequest("a@b.c", "password1", "taro", "\u00A0太郎\u00A0");
+        assertThat(request.displayName()).isEqualTo("太郎");
+    }
+
+    @Test
     @DisplayName("表示名は前後の空白を取る。全角の空白も取る")
     void displayNameIsTrimmed() {
         SignupRequest request = new SignupRequest("a@b.c", "password1", "taro", "　太郎 ");

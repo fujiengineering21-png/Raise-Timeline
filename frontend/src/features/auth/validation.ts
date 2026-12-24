@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import { codePointLength, hasControlChars, hasVisibleChar, utf8Bytes } from '../../lib/text'
+import {
+  codePointLength,
+  hasControlChars,
+  hasVisibleChar,
+  SPACE_CHARS,
+  trimSpaces,
+  utf8Bytes,
+} from '../../lib/text'
 
 /*
  * 新規登録・ログインの入力チェック（機能定義書 01 の5章）。
@@ -28,15 +35,20 @@ function firstIssue(schema: z.ZodType, value: string): string | null {
   return result.success ? null : (result.error.issues[0]?.message ?? null)
 }
 
+/**
+ * メールアドレスの形。途中に空白（SPACE_CHARS）とゼロ幅の空白など（\p{Cf}）があれば断る。
+ * サーバーの TextRules.EMAIL_PATTERN と同じ決まり
+ */
+const EMAIL_SHAPE = new RegExp(
+  `^[^@${SPACE_CHARS}\\p{Cf}]+@[^@.${SPACE_CHARS}\\p{Cf}]+(?:\\.[^@.${SPACE_CHARS}\\p{Cf}]+)+$`,
+  'u',
+)
+
 const emailSchema = z
   .string()
-  .trim()
   .min(1, 'メールアドレスを入れてください')
   .refine((v) => codePointLength(v) <= 254, 'メールアドレスは254文字以内にしてください')
-  .refine(
-    (v) => /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/u.test(v),
-    'メールアドレスの形が正しくありません',
-  )
+  .refine((v) => EMAIL_SHAPE.test(v), 'メールアドレスの形が正しくありません')
   .refine((v) => !hasControlChars(v), 'メールアドレスに使えない文字が入っています')
 
 const passwordSchema = z
@@ -63,14 +75,17 @@ const handleSchema = z
 
 const displayNameSchema = z
   .string()
-  .trim()
   .min(1, '表示名を入れてください')
   .refine((v) => codePointLength(v) <= 50, '表示名は50文字以内にしてください')
   .refine((v) => !hasControlChars(v), '表示名に使えない文字が入っています')
   .refine(hasVisibleChar, '表示名を入れてください')
 
+/*
+ * メールアドレスと表示名は、前後の空白（SPACE_CHARS）を取ってから確かめる。
+ * 送るときも、取ったあとの値を送る（SignupPage・LoginPage）。サーバーも同じ取り方をする
+ */
 export function checkEmail(value: string): string | null {
-  return firstIssue(emailSchema, value)
+  return firstIssue(emailSchema, trimSpaces(value))
 }
 
 export function checkPassword(value: string): string | null {
@@ -82,12 +97,12 @@ export function checkHandle(value: string): string | null {
 }
 
 export function checkDisplayName(value: string): string | null {
-  return firstIssue(displayNameSchema, value)
+  return firstIssue(displayNameSchema, trimSpaces(value))
 }
 
 /** ログインのメールアドレスは、空かどうかだけを見る（形はサーバーが確かめる） */
 export function checkLoginEmail(value: string): string | null {
-  return value.trim() ? null : 'メールアドレスを入れてください'
+  return trimSpaces(value) ? null : 'メールアドレスを入れてください'
 }
 
 export function checkLoginPassword(value: string): string | null {

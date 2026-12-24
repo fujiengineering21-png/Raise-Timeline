@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router'
 import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { useToast } from '../../components/useToast'
 import { CONNECTION_FAILED } from '../../lib/messages'
+import { trimSpaces } from '../../lib/text'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { login } from './authApi'
 import { AuthLayout, SUBMIT_BUTTON_CLASS } from './AuthLayout'
@@ -68,7 +69,8 @@ export function LoginPage() {
       return
     }
     setFormError(null)
-    mutation.mutate({ email, password })
+    // メールアドレスは前後の空白を取ってから送る。パスワードは取らない
+    mutation.mutate({ email: trimSpaces(email), password })
   }
 
   const expired = searchParams.get('expired') === '1'

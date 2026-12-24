@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { useToast } from '../../components/useToast'
 import { CONNECTION_FAILED } from '../../lib/messages'
+import { trimSpaces } from '../../lib/text'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { signup, type SignupInput } from './authApi'
 import { AuthLayout, SUBMIT_BUTTON_CLASS } from './AuthLayout'
@@ -103,7 +104,12 @@ export function SignupPage() {
       focusFirst(found)
       return
     }
-    mutation.mutate(values)
+    // 前後の空白は取ってから送る（チェックもサーバーも同じ取り方）
+    mutation.mutate({
+      ...values,
+      email: trimSpaces(values.email),
+      displayName: trimSpaces(values.displayName),
+    })
   }
 
   const fieldProps = (field: Field) => ({

@@ -46,6 +46,49 @@ describe('S-01 新規登録画面', () => {
     })
   })
 
+  it('メールアドレスと表示名の前後の NBSP・全角の空白は、取ってから送る（パスワードはそのまま）', async () => {
+    let sent: unknown
+    server.use(
+      http.post('/api/auth/signup', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(ok(authResponse()), { status: 201 })
+      }),
+    )
+    const user = await openSignup()
+
+    await user.type(screen.getByLabelText('メールアドレス'), '\u3000taro@example.com\u00a0')
+    await user.type(screen.getByLabelText(/^パスワード（/), ' password1\u00a0')
+    await user.type(screen.getByLabelText(/^ユーザーID/), 'taro')
+    await user.type(screen.getByLabelText(/^表示名/), '\u00a0太郎\u3000')
+    await user.click(screen.getByRole('button', { name: '登録する' }))
+
+    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(sent).toEqual({
+      email: 'taro@example.com',
+      password: ' password1\u00a0',
+      handle: 'taro',
+      displayName: '太郎',
+    })
+  })
+
+  it('途中に NBSP の入ったメールアドレスは、欄の下に赤字を出して送らない', async () => {
+    let called = false
+    server.use(
+      http.post('/api/auth/signup', () => {
+        called = true
+        return HttpResponse.json(ok(authResponse()), { status: 201 })
+      }),
+    )
+    const user = await openSignup()
+    await fillAll(user)
+    await user.clear(screen.getByLabelText('メールアドレス'))
+    await user.type(screen.getByLabelText('メールアドレス'), 'taro\u00a0@example.com')
+    await user.click(screen.getByRole('button', { name: '登録する' }))
+
+    expect(await screen.findByText('メールアドレスの形が正しくありません')).toBeInTheDocument()
+    expect(called).toBe(false)
+  })
+
   it('欄から離れたときにチェックし、直すと赤字が消える', async () => {
     const user = await openSignup()
     const email = screen.getByLabelText('メールアドレス')
