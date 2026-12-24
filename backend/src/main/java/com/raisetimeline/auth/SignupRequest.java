@@ -5,6 +5,7 @@ import com.raisetimeline.auth.validation.HasVisibleChar;
 import com.raisetimeline.auth.validation.MaxUtf8Bytes;
 import com.raisetimeline.auth.validation.NoControlChars;
 import com.raisetimeline.auth.validation.NotReservedHandle;
+import com.raisetimeline.auth.validation.TextRules;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
@@ -14,6 +15,7 @@ import java.util.Locale;
  * 新規登録で届く中身（機能定義書 01 の R-102・5章）。
  *
  * <p>作るときに、メールアドレスは前後の空白を取って小文字に、表示名は前後の空白を取る。
+ * 空白の範囲は {@link TextRules#SPACE_CHARS}（NBSP や全角空白もふくむ。画面と同じ）。
  * チェックは、そろえたあとの値に対して行う。パスワードとユーザーIDは、届いたまま扱う。
  *
  * <p>空のときは「入れてください」だけが出るように、形と字数のチェックは空を通す。
@@ -21,10 +23,7 @@ import java.util.Locale;
 public record SignupRequest(
         @NotBlank(message = "メールアドレスを入れてください")
                 @CodePointLength(max = 254, message = "メールアドレスは254文字以内にしてください")
-                @Pattern(
-                        // ++ は「一度取ったら戻らない」書き方。長い入力でも、かかる時間が字数に比例するだけで済む
-                        regexp = "^$|^[^@\\s]++@[^@\\s.]++(?:\\.[^@\\s.]++)++$",
-                        message = "メールアドレスの形が正しくありません")
+                @Pattern(regexp = TextRules.EMAIL_PATTERN, message = "メールアドレスの形が正しくありません")
                 @NoControlChars(message = "メールアドレスに使えない文字が入っています")
                 String email,
         @NotEmpty(message = "パスワードを入れてください")
@@ -47,8 +46,8 @@ public record SignupRequest(
                 String displayName) {
 
     public SignupRequest {
-        email = email == null ? null : email.strip().toLowerCase(Locale.ROOT);
-        displayName = displayName == null ? null : displayName.strip();
+        email = email == null ? null : TextRules.trimSpaces(email).toLowerCase(Locale.ROOT);
+        displayName = TextRules.trimSpaces(displayName);
     }
 
     /** ログに出しても秘密がもれないように、パスワードとメールアドレスを伏せる。 */

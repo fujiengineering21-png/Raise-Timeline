@@ -39,7 +39,7 @@ description: Raise Timeline の開発用サーバー（データベース 5434�
 - `vite.config.ts`・`application.properties`・`compose.yaml`・`.env` のポート番号を書き換える
 - Vite が「Port 5173 is in use」のあとに勝手に選んだ別の番号（5174 など）を、そのまま使う
 
-**まだないもの**：`frontend/` は、まだ作っていない（2026-12-24 時点。`backend/` と `compose.yaml` は作った）。ないものは起動せず、「まだない」と伝えて飛ばす。
+`compose.yaml`・`backend/`・`frontend/` は、どれも 2026-12-24 に作った。
 
 ## 手順
 
@@ -104,15 +104,21 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 
 起動を待って確かめる（`sleep` を使わずに、つながるまで2秒おきに試す）。
 
+- actuator（`/actuator/health`）は入れていない
+- だから、ログインの出し直しの API に、でたらめの券を送って確かめる
+- 券を DB で探すので、DB につながっているかも分かる
+
 ```bash
-curl -s --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/actuator/health
-# {"status":"UP"} なら動いている
+curl -s -o /dev/null -w '%{http_code}\n' --retry 30 --retry-connrefused --retry-delay 2 -X POST -H 'Cookie: rt_refresh=health-check' http://127.0.0.1:8080/api/auth/refresh
+# 401 なら動いている（でたらめの券なので 401 が正しい）
+# 500 なら、データベースにつながっていない（下の「うまく動かないとき」）
 ```
 
 **画面**（`frontend/` があるときだけ）
 
 ```bash
 cd frontend
+export PATH="$HOME/.nvm/versions/node/v22.23.4/bin:$PATH"   # Claude のシェルには Node が入っていない
 npm run dev                # バックグラウンドで実行する
 curl -s -o /dev/null -w '%{http_code}\n' --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/
 ```
@@ -125,7 +131,7 @@ curl -s -o /dev/null -w '%{http_code}\n' --retry 15 --retry-connrefused --retry-
 どのサーバーを、どのポートで、どのプロセス番号で起動したかと、開く URL を伝える。
 
 - 画面：http://localhost:5173
-- API の動作確認：http://127.0.0.1:8080/actuator/health
+- API の動作確認：手順4の curl が 401
 
 ### 6. 確認が終わったら止める
 
@@ -153,7 +159,7 @@ curl -s -o /dev/null -w '%{http_code}\n' --retry 15 --retry-connrefused --retry-
 - 原因：`.env` が見つからない
 - すること：ユーザーに `.env` があるか確かめてもらう（中身は表示しない）
 
-### health が `{"status":"DOWN"}`
+### refresh の確かめで 500 が返る
 
 - 原因：起動したあとでデータベースが止まった
 - すること：`docker compose up -d`。戻るまで30秒ほど

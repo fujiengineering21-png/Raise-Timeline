@@ -18,7 +18,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 新規登録とログイン（機能定義書 01）。ログアウトはサーバーでは何もしない（画面が JWT を捨てる）。 */
+/**
+ * 新規登録・ログイン・出し直し・ログアウト（機能定義書 01）。
+ * ログインできたら、アクセストークン（JWT）とリフレッシュトークンを1組で出す。
+ */
 @Service
 public class AuthService {
 
@@ -41,23 +44,30 @@ public class AuthService {
 
     private final JwtService jwtService;
 
+    private final RefreshTokenService refreshTokens;
+
     private final Clock clock;
 
     /** メールアドレスがないときにも比べる、見本のハッシュ。かかる時間で「登録されているか」を見分けられないようにする。 */
     private final String dummyHash;
 
     public AuthService(
-            UserMapper users, PasswordEncoder passwordEncoder, JwtService jwtService, Clock clock) {
+            UserMapper users,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            RefreshTokenService refreshTokens,
+            Clock clock) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.refreshTokens = refreshTokens;
         this.clock = clock;
         this.dummyHash = passwordEncoder.encode("dummy-password-for-timing-1");
     }
 
-    /** 登録して、そのままログインした状態の JWT を返す（R-103）。 */
+    /** 登録して、そのままログインした状態にする（R-103）。 */
     @Transactional
-    public AuthResponse signup(SignupRequest request) {
+    public AuthSession signup(SignupRequest request) {
         Map<String, String> taken = new LinkedHashMap<>();
         if (users.existsByEmail(request.email())) {
             taken.put("email", EMAIL_TAKEN);
@@ -86,7 +96,7 @@ public class AuthService {
                             ? Map.of("handle", HANDLE_TAKEN)
                             : Map.of("email", EMAIL_TAKEN));
         }
-        return respond(user);
+        return startSession(user);
     }
 
     /**
@@ -95,7 +105,7 @@ public class AuthService {
      * <p>{@code @Transactional} は付けない。付けると、数えたあとに 401 の例外を投げたとき、
      * 数えた分まで取り消されてしまう。数える SQL は1文で終わるので、1文ずつ確定させる。
      */
-    public AuthResponse login(LoginRequest request) {
+    public AuthSession login(LoginRequest request) {
         Instant now = clock.instant();
         Optional<User> found = users.findByEmail(request.email());
         if (found.isEmpty()) {
@@ -116,7 +126,22 @@ public class AuthService {
             throw invalidLogin();
         }
         users.resetLoginFailures(user.id(), now);
-        return respond(user);
+        return startSession(user);
+    }
+
+    /**
+     * リフレッシュトークンで、新しいアクセストークンと新しいリフレッシュトークンを出す（R-105）。
+     * 券の人がもういなければ、券が使えないときと同じ 401 にする。
+     */
+    public AuthSession refresh(String rawRefreshToken) {
+        RefreshTokenService.Rotation rotation = refreshTokens.rotate(rawRefreshToken);
+        User user = users.findById(rotation.userId()).orElseThrow(RefreshRejectedException::new);
+        return session(user, rotation.token());
+    }
+
+    /** ログアウト（R-106）。リフレッシュトークンを止める。券がなくても、そのまま終わる。 */
+    public void logout(String rawRefreshToken) {
+        refreshTokens.revoke(rawRefreshToken);
     }
 
     /** JWT の本人の情報。JWT は正しくても、その人がもういなければ 401 にする。 */
@@ -135,9 +160,15 @@ public class AuthService {
         return passwordEncoder.matches(rawPassword, hash);
     }
 
-    private AuthResponse respond(User user) {
+    private AuthSession startSession(User user) {
+        return session(user, refreshTokens.issue(user.id()));
+    }
+
+    private AuthSession session(User user, IssuedRefreshToken refreshToken) {
         AuthToken token = jwtService.issue(user);
-        return new AuthResponse(UserResponse.from(user), token.value(), token.expiresAt());
+        AuthResponse response =
+                new AuthResponse(UserResponse.from(user), token.value(), token.expiresAt());
+        return new AuthSession(response, refreshToken);
     }
 
     private static ApiException invalidLogin() {

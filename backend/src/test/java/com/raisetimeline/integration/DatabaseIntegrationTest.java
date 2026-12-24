@@ -32,6 +32,8 @@ abstract class DatabaseIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT current_schema()", String.class))
                 .isEqualTo(TEST_SCHEMA);
         // 設定を間違えても開発用の表が消えないように、スキーマ名まで書く
-        jdbc.execute("TRUNCATE raise_timeline_test.users RESTART IDENTITY");
+        jdbc.execute(
+                "TRUNCATE raise_timeline_test.refresh_tokens, raise_timeline_test.users"
+                        + " RESTART IDENTITY");
     }
 }
