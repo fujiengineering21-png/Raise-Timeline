@@ -39,7 +39,7 @@ description: Raise Timeline の開発用サーバー（データベース 5434�
 - `vite.config.ts`・`application.properties`・`compose.yaml`・`.env` のポート番号を書き換える
 - Vite が「Port 5173 is in use」のあとに勝手に選んだ別の番号（5174 など）を、そのまま使う
 
-**まだないもの**：`backend/`・`frontend/`・`compose.yaml` は、まだ作っていない（2026-12-22 時点）。ないものは起動せず、「まだない」と伝えて飛ばす。
+**まだないもの**：`frontend/` は、まだ作っていない（2026-12-24 時点。`backend/` と `compose.yaml` は作った）。ないものは起動せず、「まだない」と伝えて飛ばす。
 
 ## 手順
 

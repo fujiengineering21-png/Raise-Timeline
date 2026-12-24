@@ -54,7 +54,8 @@ GitHub での作業は「イシュー → ブランチ → コミット → PR �
 - してはいけないこと：`--port`（Vite）、`--server.port`・`-Dserver.port`・`SERVER_PORT=`（Spring Boot）、`RAISE_DB_PORT=`（Docker）で番号を変える。`vite.config.ts`・`application.properties`・`compose.yaml`・`.env` のポート番号を書き換える。Vite が勝手に選んだ別の番号（5174 など）をそのまま使う。
 - このうちコマンドで番号を変えるものは、`.claude/settings.json` の拒否リストでも止めている。
 - 起動と停止の詳しい手順は、スキル `/start-servers`（`.claude/skills/start-servers/SKILL.md`）にまとめてある。サーバーを起動するときは、このスキルを使う。
-- まだ `backend/`・`frontend/`・`compose.yaml` はない。作ったら、このルールとスキルの番号が合っているかを確かめる。
+- `backend/` と `compose.yaml` は 2026-12-24 に作った。番号（8080・5434）は、このルールとスキルに合わせてある。
+- まだ `frontend/` はない。作ったら、このルールとスキルの番号（5173）が合っているかを確かめる。
 
 **ポートが使われていたら（競合したら）**、番号を変えずに、使っているものを止めてから起動する。
 

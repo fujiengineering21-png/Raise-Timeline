@@ -1,0 +1,108 @@
+plugins {
+	id 'java'
+	id 'checkstyle'
+	id 'jacoco'
+	id 'com.github.spotbugs' version '6.5.15'
+	id 'org.springframework.boot' version '4.1.2'
+	id 'io.spring.dependency-management' version '1.1.7'
+	id 'com.diffplug.spotless' version '8.12.0'
+}
+
+group = 'com.raisetimeline'
+version = '0.0.1-SNAPSHOT'
+description = 'Raise Timeline API server'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(25)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springframework.boot:spring-boot-starter-flyway'
+	implementation 'org.flywaydb:flyway-database-postgresql'
+	// SQL を自分で書いて読み書きする部品。Spring Boot 4.1 向けの最新の正式版（資料：技術スタック/バックエンド.md）
+	implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.1.0'
+	runtimeOnly 'org.postgresql:postgresql'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
+
+// 書式の点検（画面側の Prettier にあたる）。直すときは ./gradlew spotlessApply
+spotless {
+	java {
+		// AOSP は 4 文字下げ。TaskBoard と同じ書き方
+		googleJavaFormat('2.0.0').aosp().formatJavadoc(false)
+		trimTrailingWhitespace()
+		endWithNewline()
+	}
+}
+
+// コンパイラの厳しい点検（画面側の tsc にあたる）。警告が1つでもあれば失敗にする
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+// 書き方の点検（画面側の ESLint にあたる）。決まりは config/checkstyle/checkstyle.xml
+checkstyle {
+	toolVersion = '14.5.0'
+	maxWarnings = 0
+}
+
+// バグになりそうな所の検出（これも ESLint にあたる）
+spotbugs {
+	toolVersion = '4.10.5'
+	excludeFilter = file('config/spotbugs/exclude.xml')
+}
+
+tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
+	reports {
+		html {
+			required = true
+		}
+	}
+}
+
+// テストがコードのどこまでを通ったか（カバレッジ。非機能要件 N-27）
+jacoco {
+	toolVersion = '0.8.16'
+}
+
+tasks.named('jacocoTestReport') {
+	dependsOn tasks.named('test')
+	reports {
+		csv.required = true
+	}
+}
+
+// 通った行と分岐が 80% を下回ったら失敗にする
+tasks.named('jacocoTestCoverageVerification') {
+	dependsOn tasks.named('test')
+	violationRules {
+		rule {
+			limit {
+				counter = 'LINE'
+				minimum = 0.80
+			}
+			limit {
+				counter = 'BRANCH'
+				minimum = 0.80
+			}
+		}
+	}
+}
+
+tasks.named('check') {
+	dependsOn tasks.named('jacocoTestReport'), tasks.named('jacocoTestCoverageVerification')
+}
