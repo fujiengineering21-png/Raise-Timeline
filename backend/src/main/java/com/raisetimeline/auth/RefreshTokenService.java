@@ -74,8 +74,8 @@ public class RefreshTokenService {
      */
     @Transactional(noRollbackFor = ApiException.class)
     public Rotation rotate(String rawToken) {
+        RefreshToken current = findLocked(rawToken).orElseThrow(RefreshRejectedException::new);
         Instant now = clock.instant();
-        RefreshToken current = find(rawToken).orElseThrow(RefreshRejectedException::new);
         if (current.revokedAt() != null || !current.expiresAt().isAfter(now)) {
             throw new RefreshRejectedException();
         }
@@ -101,7 +101,21 @@ public class RefreshTokenService {
     /** ログアウト。券の家族を全部止める。券がない・知らない券でも、何もせずに終わる（何度押しても同じ）。 */
     @Transactional
     public void revoke(String rawToken) {
-        find(rawToken).ifPresent(token -> tokens.revokeFamily(token.familyId(), clock.instant()));
+        findLocked(rawToken)
+                .ifPresent(token -> tokens.revokeFamily(token.familyId(), clock.instant()));
+    }
+
+    /**
+     * 券を探して、その家族のロックを取り、ロックのあとでもう一度読む。
+     * ロックを待つ間に、ほかの依頼が使用済みにしたり止めたりしているかもしれないため。
+     */
+    private Optional<RefreshToken> findLocked(String rawToken) {
+        Optional<RefreshToken> found = find(rawToken);
+        if (found.isEmpty()) {
+            return found;
+        }
+        tokens.lockFamily(found.get().familyId());
+        return tokens.findByHash(hash(rawToken));
     }
 
     private IssuedRefreshToken issueInFamily(long userId, UUID familyId, Instant now) {

@@ -20,6 +20,16 @@ public interface RefreshTokenMapper {
     Optional<RefreshToken> findByHash(@Param("tokenHash") String tokenHash);
 
     /**
+     * 同じ家族の券への操作を、トランザクションが終わるまで1つずつにする。
+     *
+     * <p>出し直し（新しい券を足す）とログアウト（家族を止める）が同時に来ても、
+     * 後から来た方は先の方が確定するのを待つので、足したばかりの券も止められる。
+     *
+     * @return いつも 1（ロックを取れるまで待つ）
+     */
+    int lockFamily(@Param("familyId") UUID familyId);
+
+    /**
      * 券を「使用済み」にする。まだ使っていない・止めていない・期限内の行だけを変える。
      *
      * <p>同じ券で同時に2回出し直しが来ても、行ロックで1つずつ進むので、1になるのは片方だけ。

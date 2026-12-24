@@ -26,6 +26,15 @@
         FROM refresh_tokens WHERE token_hash = #{tokenHash}
     </select>
 
+    <!--
+      同じ家族の券への操作（出し直し・ログアウト・家族を止める）を、1つずつ進めるためのロック。
+      トランザクションが終わるまで持ち、終わると自動で外れる（pg_advisory_xact_lock）。
+      ロックの番号は family_id から作る。別の家族と番号が重なっても、待つだけで害はない。
+    -->
+    <select id="lockFamily" resultType="int">
+        SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(#{familyId}::text, 0))) AS locked
+    </select>
+
     <!-- 条件に合う行だけを変える。2つ目の同時の依頼は、1つ目が終わるのを待ってから条件を見直し、0件になる -->
     <update id="markUsed">
         <![CDATA[
