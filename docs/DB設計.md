@@ -1,6 +1,6 @@
 # DB設計：Raise Timeline
 
-- 版：v0.2
+- 版：v0.3
 - 作成日：2026-12-22
 - ステータス：たたき台（ユーザーの確認待ち）
 - 親ドキュメント：[要件定義書](要件定義書.md)
@@ -79,6 +79,7 @@ erDiagram
     posts ||--o{ comments : "コメントされる"
     users ||--o{ follows : "フォローする側"
     users ||--o{ follows : "フォローされる側"
+    users ||--o{ refresh_tokens : "ログインの券を持つ"
 
     users {
         bigint id PK
@@ -120,6 +121,16 @@ erDiagram
         bigint id PK
         bigint follower_id FK "フォローする人"
         bigint followee_id FK "フォローされる人"
+        timestamptz created_at
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        uuid family_id "同じログインから続く券"
+        varchar token_hash UK "券のSHA-256"
+        timestamptz expires_at
+        timestamptz used_at
+        timestamptz revoked_at
         timestamptz created_at
     }
 ```
@@ -259,6 +270,48 @@ erDiagram
 
 ---
 
+### 3.6 refresh_tokens（リフレッシュトークン）
+
+アクセストークンを出し直すための券。作ったのは Flyway の V2。
+
+#### 列
+
+- `id`：bigint、主キー、自動で増える
+- `user_id`：bigint、必須、`users.id` を指す
+  - ユーザーを消すと、券も一緒に消える
+- `family_id`：uuid、必須
+  - 同じログインから続く券に、同じ値を付ける
+  - 盗まれた疑いのときは、家族ごと止める
+- `token_hash`：varchar(64)、必須、重複不可
+  - 券そのものではなく、SHA-256 を16進数にした値
+- `expires_at`：timestamptz、必須
+  - 作った時刻から7日
+- `used_at`：timestamptz、なくてもよい
+  - 出し直しに使った時刻。空なら、まだ使っていない
+- `revoked_at`：timestamptz、なくてもよい
+  - ログアウトなどで止めた時刻。空なら、止めていない
+- `created_at`：timestamptz、必須
+
+#### 決まり（制約）
+
+- `token_hash` は重複不可
+- 使用済みにする UPDATE は、
+  まだ使っていない・止めていない・期限内の行だけを変える
+  - 同時に2回使われても、片方だけが通る
+
+#### 索引
+
+- `token_hash`（重複不可の索引。券を探す）
+- `user_id`
+- `family_id`（家族ごと止める）
+
+#### まだしていないこと
+
+- 期限切れ・使用済みの古い行は、消さずに残る
+- 行が増えてきたら、定期的に消す仕組みを足す
+
+---
+
 ## 4. よく使う読み方
 
 ### 4.1 「すべて」のタイムライン
@@ -297,8 +350,11 @@ erDiagram
 ## 6. ブラウザに保存するもの
 
 - タイムラインで最後に見ていたタブ（localStorage）
-- ログインの JWT（どこに持つかは、画面を作る回で決める）
-- ログインの状態は、データベースに保存しない
+- アクセストークン（JWT）は保存しない
+  - 画面のメモリにだけ持つ。読み直すと消える
+- リフレッシュトークンは、HttpOnly の Cookie
+  - 画面の JavaScript からは読めない
+  - データベースには、SHA-256 の値だけを保存する（3.6）
 
 ---
 
@@ -306,3 +362,4 @@ erDiagram
 
 - v0.1（2026-12-22）：たたき台を作成
 - v0.2（2026-12-24）：JWT にしたので、セッションの表（3.6）を消した
+- v0.3（2026-12-24）：refresh_tokens の表（3.6）を足した
