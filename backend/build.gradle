@@ -29,6 +29,9 @@ dependencies {
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	// SQL を自分で書いて読み書きする部品。Spring Boot 4.1 向けの最新の正式版（資料：技術スタック/バックエンド.md）
 	implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.1.0'
+	// ログインと本人の確認。JWT の発行と確認は、Spring Security の公式の仕組み（中は Nimbus）を使う
+	implementation 'org.springframework.boot:spring-boot-starter-security'
+	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

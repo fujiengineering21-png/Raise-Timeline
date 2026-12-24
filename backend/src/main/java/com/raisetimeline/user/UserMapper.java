@@ -1,0 +1,42 @@
+package com.raisetimeline.user;
+
+import java.time.Instant;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+/** users の表の読み書き。SQL は resources/mapper/UserMapper.xml に書く（値は必ず #{} で入れる）。 */
+@Mapper
+public interface UserMapper {
+
+    /** 1人登録して、できた行を返す。重複不可に当たったら DuplicateKeyException になる。 */
+    User insert(NewUser user);
+
+    Optional<User> findByEmail(@Param("email") String email);
+
+    Optional<User> findById(@Param("id") long id);
+
+    boolean existsByEmail(@Param("email") String email);
+
+    boolean existsByHandle(@Param("handle") String handle);
+
+    /**
+     * パスワードを比べる前に、ログインを1回試すぶんを先に数える（R-110）。
+     *
+     * <p>止めている間は何も変えずに 0 を返す。止めていなければ回数を1足して 1 を返し、
+     * 足した回数が maxFailures に届いたら lockUntil まで止める。前の止める時刻を過ぎていたら、1回目から数え直す。
+     *
+     * <p>判定と数えるのを1つの SQL で行うので、同じメールアドレスへ同時にたくさん送られても、
+     * 比べられるのは止めるまでの maxFailures 回だけになる。
+     *
+     * @return 数えられたら 1、止めているので試せないなら 0
+     */
+    int reserveLoginAttempt(
+            @Param("id") long id,
+            @Param("now") Instant now,
+            @Param("lockUntil") Instant lockUntil,
+            @Param("maxFailures") int maxFailures);
+
+    /** ログインに成功したので、先に数えた回数と止める時刻を消す。 */
+    void resetLoginFailures(@Param("id") long id, @Param("now") Instant now);
+}

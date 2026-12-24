@@ -44,7 +44,8 @@ AIエンジニアコース中級編の課題として、学習のために作る
 - 画面：React 19・TypeScript 6・Vite 8
 - 画面：Tailwind CSS 4・TanStack Query 5
 - サーバー：Java 25・Spring Boot 4.1
-- ログイン：Spring Security（Cookie のセッション）
+- ログイン：Spring Security と JWT（期限1時間）
+- データベースの読み書き：MyBatis
 - データベース：PostgreSQL 17
 - 画像の置き場所：AWS の S3
 - 公開先（未定）：AWS の ALB・EC2・RDS・S3
