@@ -1,7 +1,9 @@
 package com.raisetimeline.auth;
 
 import com.raisetimeline.auth.validation.CodePointLength;
+import com.raisetimeline.auth.validation.HasVisibleChar;
 import com.raisetimeline.auth.validation.MaxUtf8Bytes;
+import com.raisetimeline.auth.validation.NoControlChars;
 import com.raisetimeline.auth.validation.NotReservedHandle;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -23,6 +25,7 @@ public record SignupRequest(
                         // ++ は「一度取ったら戻らない」書き方。長い入力でも、かかる時間が字数に比例するだけで済む
                         regexp = "^$|^[^@\\s]++@[^@\\s.]++(?:\\.[^@\\s.]++)++$",
                         message = "メールアドレスの形が正しくありません")
+                @NoControlChars(message = "メールアドレスに使えない文字が入っています")
                 String email,
         @NotEmpty(message = "パスワードを入れてください")
                 @CodePointLength(min = 8, max = 64, message = "パスワードは8〜64文字にしてください")
@@ -37,7 +40,10 @@ public record SignupRequest(
                         message = "ユーザーIDは小文字の英字・数字・_ で3〜15文字にしてください")
                 @NotReservedHandle
                 String handle,
-        @NotBlank(message = "表示名を入れてください") @CodePointLength(max = 50, message = "表示名は50文字以内にしてください")
+        @NotBlank(message = "表示名を入れてください")
+                @CodePointLength(max = 50, message = "表示名は50文字以内にしてください")
+                @NoControlChars(message = "表示名に使えない文字が入っています")
+                @HasVisibleChar(message = "表示名を入れてください")
                 String displayName) {
 
     public SignupRequest {

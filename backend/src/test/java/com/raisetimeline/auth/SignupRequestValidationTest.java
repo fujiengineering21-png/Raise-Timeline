@@ -192,6 +192,37 @@ class SignupRequestValidationTest {
         assertThat(messages(withName("　 　"))).containsExactly("表示名を入れてください");
     }
 
+    @Test
+    @DisplayName("M2：メールアドレスと表示名に制御文字（NUL・改行）が入っていたら断る")
+    void controlCharactersFail() {
+        assertThat(messages(withEmail("ta\u0000ro@example.com"))).contains("メールアドレスに使えない文字が入っています");
+        assertThat(messages(withName("太\u0000郎"))).containsExactly("表示名に使えない文字が入っています");
+        assertThat(messages(withName("太\n郎"))).containsExactly("表示名に使えない文字が入っています");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "\u00A0", // NBSP（改行しない空白）
+                "\u200B", // ゼロ幅の空白
+                "\u200B\u200D\uFEFF", // ゼロ幅の空白・結合子・BOM
+                "\u3164", // ハングルの埋め字
+                "\u2800", // 点字の空白
+                "\u00A0\u3000\u200B" // いろいろな空白の組み合わせ
+            })
+    @DisplayName("見えない文字だけの表示名は「入れてください」で断る")
+    void invisibleDisplayNameFails(String name) {
+        assertThat(messages(withName(name))).containsExactly("表示名を入れてください");
+    }
+
+    @Test
+    @DisplayName("絵文字の組み合わせ（ゼロ幅の結合子を使う）や、見える字のある名前は通す")
+    void visibleNamesPass() {
+        assertThat(badFields(withName("👨\u200D👩\u200D👧"))).isEmpty();
+        assertThat(badFields(withName("太\u00A0郎"))).isEmpty();
+        assertThat(badFields(withName("\u200B太郎"))).isEmpty();
+    }
+
     private static SignupRequest withEmail(String email) {
         return new SignupRequest(email, "password1", "taro", "太郎");
     }

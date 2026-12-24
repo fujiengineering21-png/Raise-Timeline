@@ -222,6 +222,53 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
+    @DisplayName("M1：期限切れや壊れた JWT が付いたままでも、ログインと新規登録はできる")
+    void staleTokenDoesNotBlockLoginOrSignup() throws Exception {
+        signup("taro@example.com", "password1", "taro");
+
+        mockMvc.perform(
+                        post("/api/auth/login")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(LOGIN.formatted("taro@example.com", "password1")))
+                .andExpect(status().isOk());
+        mockMvc.perform(
+                        post("/api/auth/signup")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-jwt")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(SIGNUP.formatted("jiro@example.com", "password1", "jiro")))
+                .andExpect(status().isCreated());
+        // ほかの API では、今までどおり JWT を確かめる
+        me("not-a-jwt").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("M2：NUL の入ったメールアドレスは、登録でもログインでも 500 ではなく 400 になる")
+    void nulCharactersAreBadRequest() throws Exception {
+        signup("taro\\u0000@example.com", "password1", "taro")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fields.email").value("メールアドレスに使えない文字が入っています"));
+        login("taro\\u0000@example.com", "password1")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fields.email").value("メールアドレスに使えない文字が入っています"));
+    }
+
+    @Test
+    @DisplayName("見えない文字だけの表示名は 400 で断る")
+    void invisibleDisplayNameIsBadRequest() throws Exception {
+        mockMvc.perform(
+                        post("/api/auth/signup")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"email\":\"taro@example.com\",\"password\":\"password1\","
+                                                + "\"handle\":\"taro\","
+                                                + "\"displayName\":\"\\u00a0\\u200b\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fields.displayName").value("表示名を入れてください"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isZero();
+    }
+
+    @Test
     @DisplayName("ログインしていても、ない URL は 404 を共通の包みで返す")
     void unknownUrlIsNotFound() throws Exception {
         String token = token(signup("taro@example.com", "password1", "taro"));
