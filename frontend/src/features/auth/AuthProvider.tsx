@@ -1,0 +1,91 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  ApiError,
+  refreshSession,
+  setAccessToken,
+  setSessionExpiredHandler,
+  waitForRefresh,
+} from '../../api/client'
+import type { AuthResponse } from '../../api/schemas'
+import { useToast } from '../../components/useToast'
+import { CONNECTION_FAILED, LOGOUT_FAILED } from '../../lib/messages'
+import { AuthContext, type AuthContextValue, type AuthState } from './authContext'
+import { logout } from './authApi'
+
+interface AuthProviderProps {
+  children: ReactNode
+}
+
+/**
+ * ログインの状態を持つ。
+ * - 開いたとき（読み直したとき）は、まずリフレッシュトークンの Cookie で出し直しを試す。
+ *   Cookie が生きていれば、ログイン画面を出さずにそのまま入れる
+ * - 使っている途中で出し直しもできなくなったら、未ログイン（期限切れ）にする
+ */
+export function AuthProvider({ children }: AuthProviderProps) {
+  const [state, setState] = useState<AuthState>({ status: 'loading' })
+  const queryClient = useQueryClient()
+  const showToast = useToast()
+
+  useEffect(() => {
+    let active = true
+    refreshSession().then(
+      (response) => {
+        if (active) {
+          setState({ status: 'authenticated', user: response.user })
+        }
+      },
+      (error: unknown) => {
+        if (!active) {
+          return
+        }
+        setState({ status: 'anonymous' })
+        // Cookie がない・切れている（401）は、ふつうの未ログイン。つながらないときだけ知らせる
+        if (!(error instanceof ApiError)) {
+          showToast(CONNECTION_FAILED)
+        }
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [showToast])
+
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      queryClient.clear()
+      setState({ status: 'anonymous', reason: 'expired' })
+    })
+    return () => setSessionExpiredHandler(null)
+  }, [queryClient])
+
+  const signIn = useCallback((response: AuthResponse) => {
+    setAccessToken(response.accessToken)
+    setState({ status: 'authenticated', user: response.user })
+  }, [])
+
+  const signOut = useCallback(async () => {
+    // 裏で出し直している途中なら、先に終わらせる。終わる前にログアウトすると、
+    // あとから届いた出し直しの返事で、新しい券とアクセストークンが戻ってしまう
+    await waitForRefresh()
+    try {
+      await logout()
+    } catch {
+      // サーバーに届かないと、券が Cookie とサーバーに残る。この画面だけログアウトすると、
+      // 共用の PC で次の人が読み直したときに、前の人として入れてしまう。ログインのまま押し直してもらう
+      showToast(LOGOUT_FAILED)
+      return false
+    }
+    setAccessToken(null)
+    queryClient.clear()
+    setState({ status: 'anonymous', reason: 'logout' })
+    return true
+  }, [queryClient, showToast])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ state, signIn, signOut }),
+    [state, signIn, signOut],
+  )
+  return <AuthContext value={value}>{children}</AuthContext>
+}

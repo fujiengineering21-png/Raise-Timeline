@@ -1,0 +1,26 @@
+@import 'tailwindcss';
+
+/* 色はモック（mock/css/style.css）と同じにする */
+@theme {
+  --color-ink: #0f1419;
+  --color-muted: #536471;
+  --color-line: #eff3f4;
+  --color-line-strong: #cfd9de;
+  --color-hover: #f7f9f9;
+  --color-primary: #1d9bf0;
+  --color-primary-dark: #1a8cd8;
+  --color-danger: #f4212e;
+  --color-notice: #e8f5fd;
+  --color-notice-ink: #0b5c94;
+}
+
+body {
+  margin: 0;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Segoe UI', Meiryo, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-ink);
+  background: #fff;
+}
