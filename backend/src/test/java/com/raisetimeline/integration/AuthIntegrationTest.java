@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.raisetimeline.auth.JwtService;
+import com.raisetimeline.config.AuthProperties;
 import com.raisetimeline.user.User;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,6 +34,8 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
 
     @Autowired private SecretKey jwtSecretKey;
 
+    @Autowired private AuthProperties authProperties;
+
     private ResultActions signup(String email, String password, String handle) throws Exception {
         return mockMvc.perform(
                 post("/api/auth/signup")
@@ -53,7 +56,8 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
     }
 
     private static String token(ResultActions result) throws Exception {
-        return JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.data.token");
+        return JsonPath.read(
+                result.andReturn().getResponse().getContentAsString(), "$.data.accessToken");
     }
 
     @Test
@@ -68,8 +72,10 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
                         .andExpect(jsonPath("$.data.user.email").doesNotExist())
                         .andExpect(jsonPath("$.data.user.passwordHash").doesNotExist())
                         .andExpect(jsonPath("$.data.expiresAt").isNotEmpty())
-                        // セッションを作らないので、Cookie は出さない
-                        .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                        // リフレッシュトークンは本文に入れず、Cookie でだけ渡す
+                        .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
+                        .andExpect(
+                                header().string(HttpHeaders.SET_COOKIE, startsWith("rt_refresh=")));
 
         me(token(result))
                 .andExpect(status().isOk())
@@ -121,7 +127,8 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
                 login(" Taro@Example.com ", "password1")
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.data.user.handle").value("taro"))
-                        .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                        .andExpect(
+                                header().string(HttpHeaders.SET_COOKIE, startsWith("rt_refresh=")));
 
         me(token(result)).andExpect(status().isOk());
     }
@@ -195,16 +202,17 @@ class AuthIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("1時間を過ぎた JWT は、期限切れとして 401 を返す")
+    @DisplayName("15分を過ぎた JWT は、期限切れとして 401 を返す")
     void expiredTokenIsUnauthorized() throws Exception {
         signup("taro@example.com", "password1", "taro");
         Long id = jdbc.queryForObject("SELECT id FROM users", Long.class);
         assertThat(id).isNotNull();
-        Clock twoHoursAgo = Clock.fixed(Instant.now().minusSeconds(7200), ZoneOffset.UTC);
+        Clock sixteenMinutesAgo = Clock.fixed(Instant.now().minusSeconds(960), ZoneOffset.UTC);
         String old =
                 new JwtService(
                                 com.raisetimeline.config.JwtConfig.encoder(jwtSecretKey),
-                                twoHoursAgo)
+                                sixteenMinutesAgo,
+                                authProperties)
                         .issue(new User(id, "taro", "太郎", "", "", "", null, 0, null, Instant.now()))
                         .value();
 

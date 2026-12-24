@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- refresh_tokens の表の SQL。値は必ず #{} で入れる（N-16） -->
+<mapper namespace="com.raisetimeline.auth.RefreshTokenMapper">
+
+    <!-- MyBatis には UUID の変換の部品がないので、PostgreSQL の部品が返す UUID をそのまま受け取る（ObjectTypeHandler） -->
+    <resultMap id="refreshTokenMap" type="com.raisetimeline.auth.RefreshToken">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="family_id" javaType="java.util.UUID"
+                 typeHandler="org.apache.ibatis.type.ObjectTypeHandler"/>
+            <arg column="expires_at" javaType="java.time.Instant"/>
+            <arg column="used_at" javaType="java.time.Instant"/>
+            <arg column="revoked_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="insert">
+        INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
+        VALUES (#{userId}, #{familyId}, #{tokenHash}, #{expiresAt})
+    </insert>
+
+    <select id="findByHash" resultMap="refreshTokenMap">
+        SELECT id, user_id, family_id, expires_at, used_at, revoked_at
+        FROM refresh_tokens WHERE token_hash = #{tokenHash}
+    </select>
+
+    <!-- 条件に合う行だけを変える。2つ目の同時の依頼は、1つ目が終わるのを待ってから条件を見直し、0件になる -->
+    <update id="markUsed">
+        <![CDATA[
+        UPDATE refresh_tokens SET used_at = #{now}
+        WHERE id = #{id}
+          AND used_at IS NULL
+          AND revoked_at IS NULL
+          AND expires_at > #{now}
+        ]]>
+    </update>
+
+    <update id="revokeFamily">
+        UPDATE refresh_tokens SET revoked_at = #{now}
+        WHERE family_id = #{familyId} AND revoked_at IS NULL
+    </update>
+</mapper>

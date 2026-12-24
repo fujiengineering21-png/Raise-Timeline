@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.raisetimeline.common.ApiException;
+import com.raisetimeline.config.AuthProperties;
 import com.raisetimeline.config.JwtConfig;
 import com.raisetimeline.user.NewUser;
 import com.raisetimeline.user.User;
@@ -39,11 +40,16 @@ class AuthServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-24T00:00:00Z");
 
+    private static final IssuedRefreshToken REFRESH =
+            new IssuedRefreshToken("refresh-1", NOW.plus(Duration.ofDays(7)));
+
     private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private UserMapper mapper;
+
+    private RefreshTokenService refreshTokens;
 
     private AuthService service;
 
@@ -53,10 +59,13 @@ class AuthServiceTest {
     void setUp() {
         mapper = mock(UserMapper.class);
         var key = JwtConfig.secretKey(SECRET);
-        var jwtService = new JwtService(JwtConfig.encoder(key), clock);
+        var properties = new AuthProperties(Duration.ofMinutes(15), Duration.ofDays(7), true);
+        var jwtService = new JwtService(JwtConfig.encoder(key), clock, properties);
+        refreshTokens = mock(RefreshTokenService.class);
+        when(refreshTokens.issue(anyLong())).thenReturn(REFRESH);
         // 期限の確認も、テストの時刻（NOW）で行う
         decoder = JwtConfig.decoder(key, clock);
-        service = new AuthService(mapper, encoder, jwtService, clock);
+        service = new AuthService(mapper, encoder, jwtService, refreshTokens, clock);
     }
 
     private User user(String rawPassword, int failures, Instant lockedUntil) {
@@ -74,12 +83,13 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("登録すると、BCrypt で変えたパスワードを保存し、1時間の JWT を返す")
+    @DisplayName("登録すると、BCrypt で変えたパスワードを保存し、15分の JWT とリフレッシュトークンを返す")
     void signupStoresHashAndIssuesToken() {
         when(mapper.insert(any())).thenReturn(user("password1", 0, null));
 
-        AuthResponse response =
+        AuthSession session =
                 service.signup(new SignupRequest("taro@example.com", "password1", "taro", "太郎"));
+        AuthResponse response = session.response();
 
         ArgumentCaptor<NewUser> saved = ArgumentCaptor.forClass(NewUser.class);
         verify(mapper).insert(saved.capture());
@@ -87,11 +97,13 @@ class AuthServiceTest {
         assertThat(encoder.matches("password1", saved.getValue().passwordHash())).isTrue();
         assertThat(saved.getValue().email()).isEqualTo("taro@example.com");
         assertThat(response.user().handle()).isEqualTo("taro");
-        assertThat(response.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(1)));
+        assertThat(response.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
+        assertThat(session.refreshToken()).isEqualTo(REFRESH);
+        verify(refreshTokens).issue(7L);
 
-        Jwt jwt = decoder.decode(response.token());
+        Jwt jwt = decoder.decode(response.accessToken());
         assertThat(jwt.getSubject()).isEqualTo("7");
-        assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(1)));
+        assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
     }
 
     @Test
@@ -149,9 +161,10 @@ class AuthServiceTest {
                 .thenReturn(Optional.of(user("password1", 0, null)));
         allowAttempt();
 
-        AuthResponse response = service.login(new LoginRequest(" Taro@Example.com ", "password1"));
+        AuthSession session = service.login(new LoginRequest(" Taro@Example.com ", "password1"));
 
-        assertThat(decoder.decode(response.token()).getSubject()).isEqualTo("7");
+        assertThat(decoder.decode(session.response().accessToken()).getSubject()).isEqualTo("7");
+        assertThat(session.refreshToken()).isEqualTo(REFRESH);
         verify(mapper).resetLoginFailures(7L, NOW);
     }
 
@@ -165,8 +178,9 @@ class AuthServiceTest {
         assertUnauthorized(new LoginRequest("taro@example.com", "password2"));
 
         verify(mapper).reserveLoginAttempt(7L, NOW, NOW.plus(Duration.ofMinutes(15)), 5);
-        // 違っていたら、0に戻さない（数えた1回が残る）
+        // 違っていたら、0に戻さない（数えた1回が残る）。リフレッシュトークンも出さない
         verify(mapper, never()).resetLoginFailures(anyLong(), any());
+        verify(refreshTokens, never()).issue(anyLong());
     }
 
     @Test
@@ -220,6 +234,40 @@ class AuthServiceTest {
                 .isInstanceOfSatisfying(
                         ApiException.class,
                         ex -> assertThat(ex.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
+    }
+
+    @Test
+    @DisplayName("出し直すと、替えた券と、その人の新しい JWT を返す")
+    void refreshIssuesNewAccessToken() {
+        IssuedRefreshToken next = new IssuedRefreshToken("refresh-2", NOW.plus(Duration.ofDays(7)));
+        when(refreshTokens.rotate("refresh-1"))
+                .thenReturn(new RefreshTokenService.Rotation(7L, next));
+        when(mapper.findById(7L)).thenReturn(Optional.of(user("password1", 0, null)));
+
+        AuthSession session = service.refresh("refresh-1");
+
+        assertThat(session.refreshToken()).isEqualTo(next);
+        assertThat(session.response().user().handle()).isEqualTo("taro");
+        assertThat(decoder.decode(session.response().accessToken()).getSubject()).isEqualTo("7");
+    }
+
+    @Test
+    @DisplayName("券の人がもういなければ、券が使えないときと同じ 401 にする")
+    void refreshOfMissingUserIsRejected() {
+        when(refreshTokens.rotate("refresh-1"))
+                .thenReturn(new RefreshTokenService.Rotation(8L, REFRESH));
+        when(mapper.findById(8L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.refresh("refresh-1"))
+                .isInstanceOf(RefreshRejectedException.class);
+    }
+
+    @Test
+    @DisplayName("ログアウトは、券を止めるだけ")
+    void logoutRevokesRefreshToken() {
+        service.logout("refresh-1");
+
+        verify(refreshTokens).revoke("refresh-1");
     }
 
     private void assertUnauthorized(LoginRequest request) {
