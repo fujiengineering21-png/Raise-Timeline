@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- users の表の SQL。値は必ず #{}（後から値を入れる形）で入れる。${}（文字をそのまま埋め込む形）は使わない（N-16） -->
+<mapper namespace="com.raisetimeline.user.UserMapper">
+
+    <!-- 1行を User（record）に移す。constructor の順番は User の項目の順番と同じにする
+         MyBatis では long は Long の意味になるので、数（long・int）は _long・_int と書く -->
+    <resultMap id="userMap" type="com.raisetimeline.user.User">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="handle" javaType="String"/>
+            <arg column="display_name" javaType="String"/>
+            <arg column="email" javaType="String"/>
+            <arg column="password_hash" javaType="String"/>
+            <arg column="bio" javaType="String"/>
+            <arg column="icon_key" javaType="String"/>
+            <arg column="failed_login_count" javaType="_int"/>
+            <arg column="locked_until" javaType="java.time.Instant"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        id, handle, display_name, email, password_hash, bio, icon_key,
+        failed_login_count, locked_until, created_at
+    </sql>
+
+    <!-- 登録して、できた行をそのまま返す（RETURNING）。書き込むので flushCache を付ける -->
+    <select id="insert" resultMap="userMap" flushCache="true" useCache="false">
+        INSERT INTO users (handle, display_name, email, password_hash)
+        VALUES (#{handle}, #{displayName}, #{email}, #{passwordHash})
+        RETURNING <include refid="columns"/>
+    </select>
+
+    <select id="findByEmail" resultMap="userMap">
+        SELECT <include refid="columns"/> FROM users WHERE email = #{email}
+    </select>
+
+    <select id="findById" resultMap="userMap">
+        SELECT <include refid="columns"/> FROM users WHERE id = #{id}
+    </select>
+
+    <select id="existsByEmail" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM users WHERE email = #{email})
+    </select>
+
+    <select id="existsByHandle" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM users WHERE handle = #{handle})
+    </select>
+
+    <!--
+      パスワードを比べる前に、試す1回ぶんを数える。止めている行は WHERE で外れるので、何も変わらず 0 件になる。
+      右側の locked_until と failed_login_count は、どれも書き換える前の値。
+      前に止めた時刻を過ぎていれば 1 から数え直し、そうでなければ 1 足す。
+      足した結果が上限に届いたら、止める時刻を入れる。
+      同じ行への UPDATE は行ロックで1つずつ進むので、同時に来ても上限より多くは通らない。
+    -->
+    <update id="reserveLoginAttempt">
+        <![CDATA[
+        UPDATE users SET
+            failed_login_count =
+                CASE WHEN locked_until <= #{now} THEN 1 ELSE failed_login_count + 1 END,
+            locked_until =
+                CASE
+                    WHEN (CASE WHEN locked_until <= #{now} THEN 1 ELSE failed_login_count + 1 END)
+                         >= #{maxFailures} THEN #{lockUntil}
+                    WHEN locked_until <= #{now} THEN NULL
+                    ELSE locked_until
+                END,
+            updated_at = #{now}
+        WHERE id = #{id}
+          AND (locked_until IS NULL OR locked_until <= #{now})
+        ]]>
+    </update>
+
+    <update id="resetLoginFailures">
+        UPDATE users SET failed_login_count = 0, locked_until = NULL, updated_at = #{now}
+        WHERE id = #{id}
+    </update>
+</mapper>
