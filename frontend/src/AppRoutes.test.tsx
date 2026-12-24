@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { authResponse, fail, ok, taro } from './test/fixtures'
+import { authResponse, fail, jiro, ok, taro } from './test/fixtures'
 import { refreshSucceeds } from './test/handlers'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
@@ -15,6 +15,8 @@ describe('住所の案内', () => {
 
     await screen.findByRole('heading', { name: 'ログイン' })
     expect(location()).toHaveTextContent('/login?next=%2F')
+    // Cookie がないのは、ふつうの未ログイン。お知らせは出さない
+    expect(screen.queryByText('通信に失敗しました。時間をおいてもう一度お試しください')).toBeNull()
   })
 
   it('Cookie が生きていれば、読み直してもログイン画面を出さずに入れる', async () => {
@@ -47,6 +49,48 @@ describe('住所の案内', () => {
       await screen.findByText('通信に失敗しました。時間をおいてもう一度お試しください'),
     ).toBeInTheDocument()
     await screen.findByRole('heading', { name: 'ログイン' })
+  })
+
+  it('開いたときにサーバーの不具合（500）なら、黙らずにお知らせを出す（M3）', async () => {
+    server.use(
+      http.post('/api/auth/refresh', () =>
+        HttpResponse.json(fail('INTERNAL_ERROR', 'サーバーでエラーが起きました'), { status: 500 }),
+      ),
+    )
+    renderApp('/')
+
+    expect(
+      await screen.findByText('通信に失敗しました。時間をおいてもう一度お試しください'),
+    ).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'ログイン' })
+  })
+
+  it('ほかのタブで別の人がログインしたら、その人の表示に切り替えて知らせる（M4）', async () => {
+    let refreshes = 0
+    server.use(
+      http.post('/api/auth/refresh', () => {
+        refreshes += 1
+        // 1回目は太郎として開く。2回目は、ほかのタブで次郎がログインしたあとの Cookie
+        return HttpResponse.json(
+          ok(refreshes === 1 ? authResponse('access-taro') : authResponse('access-jiro', jiro)),
+        )
+      }),
+      http.get('/api/auth/me', ({ request }) =>
+        request.headers.get('Authorization') === 'Bearer access-jiro'
+          ? HttpResponse.json(ok(jiro))
+          : HttpResponse.json(fail('TOKEN_INVALID', '期限切れ'), { status: 401 }),
+      ),
+    )
+    renderApp('/')
+
+    expect(
+      await screen.findByText(
+        'ほかの画面で別のアカウントにログインしたため、表示を切り替えました。もう一度操作してください',
+      ),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('次郎')).toBeInTheDocument()
+    expect(screen.queryByText('太郎')).toBeNull()
+    expect(location()).toHaveTextContent(/^\/$/)
   })
 
   it('使っている途中で出し直しもできなくなったら、案内つきでログイン画面へ移る', async () => {

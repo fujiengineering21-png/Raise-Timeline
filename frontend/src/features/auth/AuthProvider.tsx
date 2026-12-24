@@ -1,15 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  ApiError,
+  isConnectionOrServerFailure,
   refreshSession,
   setAccessToken,
+  setAccountSwitchedHandler,
   setSessionExpiredHandler,
   waitForRefresh,
 } from '../../api/client'
 import type { AuthResponse } from '../../api/schemas'
 import { useToast } from '../../components/useToast'
-import { CONNECTION_FAILED, LOGOUT_FAILED } from '../../lib/messages'
+import { ACCOUNT_SWITCHED, CONNECTION_FAILED, LOGOUT_FAILED } from '../../lib/messages'
 import { AuthContext, type AuthContextValue, type AuthState } from './authContext'
 import { logout } from './authApi'
 
@@ -22,6 +23,7 @@ interface AuthProviderProps {
  * - 開いたとき（読み直したとき）は、まずリフレッシュトークンの Cookie で出し直しを試す。
  *   Cookie が生きていれば、ログイン画面を出さずにそのまま入れる
  * - 使っている途中で出し直しもできなくなったら、未ログイン（期限切れ）にする
+ * - 出し直したら別の人に替わっていた（ほかのタブで別の人がログインした）ら、その人に切り替える
  */
 export function AuthProvider({ children }: AuthProviderProps) {
   const [state, setState] = useState<AuthState>({ status: 'loading' })
@@ -41,8 +43,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
           return
         }
         setState({ status: 'anonymous' })
-        // Cookie がない・切れている（401）は、ふつうの未ログイン。つながらないときだけ知らせる
-        if (!(error instanceof ApiError)) {
+        // Cookie がない・切れている（401）は、ふつうの未ログイン。
+        // つながらない・サーバーの不具合（500 など）のときは、黙ってログイン画面にせずに知らせる
+        if (isConnectionOrServerFailure(error)) {
           showToast(CONNECTION_FAILED)
         }
       },
@@ -60,8 +63,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => setSessionExpiredHandler(null)
   }, [queryClient])
 
+  useEffect(() => {
+    setAccountSwitchedHandler((user) => {
+      // 前の人のデータ（自分の情報など）を残さない
+      queryClient.clear()
+      setState({ status: 'authenticated', user })
+      showToast(ACCOUNT_SWITCHED)
+    })
+    return () => setAccountSwitchedHandler(null)
+  }, [queryClient, showToast])
+
   const signIn = useCallback((response: AuthResponse) => {
-    setAccessToken(response.accessToken)
+    setAccessToken(response.accessToken, response.user.id)
     setState({ status: 'authenticated', user: response.user })
   }, [])
 

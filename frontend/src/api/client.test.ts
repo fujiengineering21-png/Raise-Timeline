@@ -1,14 +1,16 @@
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { fetchMe, login, logout } from '../features/auth/authApi'
-import { authResponse, fail, ok, taro } from '../test/fixtures'
+import { authResponse, fail, ok, jiro, taro } from '../test/fixtures'
 import { server } from '../test/server'
 import {
   ApiError,
   ConnectionError,
   errorMessage,
+  isConnectionOrServerFailure,
   refreshSession,
   setAccessToken,
+  setAccountSwitchedHandler,
   setSessionExpiredHandler,
 } from './client'
 
@@ -129,6 +131,45 @@ describe('アクセストークンの付け方と出し直し', () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 
+  it('同じ人の券に出し直したなら、そのままやり直す', async () => {
+    setAccessToken('old', taro.id)
+    const switched = vi.fn()
+    setAccountSwitchedHandler(switched)
+    const counts = expireOldToken()
+
+    await expect(fetchMe()).resolves.toEqual(taro)
+
+    expect(counts).toEqual({ refresh: 1, me: 2 })
+    expect(switched).not.toHaveBeenCalled()
+  })
+
+  it('出し直したら別の人の券だったときは、やり直さずに知らせる（M4）', async () => {
+    setAccessToken('old', taro.id)
+    const switched = vi.fn()
+    setAccountSwitchedHandler(switched)
+    const counts = expireOldToken(() => HttpResponse.json(ok(authResponse('new', jiro))))
+
+    const error = await fetchMe().catch((e: unknown) => e)
+
+    expect(error).toMatchObject({ code: 'ACCOUNT_SWITCHED', status: 409 })
+    // 前の人のつもりの依頼を、別の人として送り直していない
+    expect(counts).toEqual({ refresh: 1, me: 1 })
+    expect(switched).toHaveBeenCalledOnce()
+    expect(switched).toHaveBeenCalledWith(jiro)
+  })
+
+  it('同時にいくつ断られても、人の入れ替わりは1回だけ知らせる', async () => {
+    setAccessToken('old', taro.id)
+    const switched = vi.fn()
+    setAccountSwitchedHandler(switched)
+    expireOldToken(() => HttpResponse.json(ok(authResponse('new', jiro))))
+
+    const results = await Promise.allSettled([fetchMe(), fetchMe()])
+
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+    expect(switched).toHaveBeenCalledOnce()
+  })
+
   it('期限切れ以外の 401 では出し直さない', async () => {
     setAccessToken('old')
     server.use(
@@ -185,6 +226,15 @@ describe('返事の確かめ方', () => {
       ),
     )
     await expect(logout()).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('通信の失敗とサーバーの不具合（500 など・形の違う返事）を見分ける', () => {
+    expect(isConnectionOrServerFailure(new ConnectionError())).toBe(true)
+    expect(isConnectionOrServerFailure(new Error('x'))).toBe(true)
+    expect(isConnectionOrServerFailure(new ApiError('INTERNAL_ERROR', 'x', 500))).toBe(true)
+    expect(isConnectionOrServerFailure(new ApiError('INVALID_RESPONSE', 'x', 200))).toBe(true)
+    expect(isConnectionOrServerFailure(new ApiError('VALIDATION_ERROR', 'x', 400))).toBe(false)
+    expect(isConnectionOrServerFailure(new ApiError('REFRESH_INVALID', 'x', 401))).toBe(false)
   })
 
   it('画面に出す文：ApiError はサーバーの文、ほかはつながらない文', () => {

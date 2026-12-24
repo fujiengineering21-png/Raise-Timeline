@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { ApiError } from '../../api/client'
+import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { useToast } from '../../components/useToast'
 import { CONNECTION_FAILED } from '../../lib/messages'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
@@ -60,7 +60,12 @@ export function SignupPage() {
         focusFirst(fromServer)
         return
       }
-      showToast(error instanceof ApiError ? error.message : CONNECTION_FAILED)
+      // 通信の失敗・サーバーの不具合（500 など）は、決まった文にする（6章）。サーバーの文は出さない
+      showToast(
+        !(error instanceof ApiError) || isConnectionOrServerFailure(error)
+          ? CONNECTION_FAILED
+          : error.message,
+      )
     },
   })
 

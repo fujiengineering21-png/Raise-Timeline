@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { authResponseSchema, envelopeSchema, type AuthResponse } from './schemas'
+import { ACCOUNT_SWITCHED } from '../lib/messages'
+import { authResponseSchema, envelopeSchema, type AuthResponse, type User } from './schemas'
 
 const CONNECTION_MESSAGE = 'サーバーに接続できません'
 const SERVER_ERROR_MESSAGE = 'サーバーでエラーが起きました'
@@ -38,10 +39,16 @@ export class ApiError extends Error {
 // ---- アクセストークン（メモリにだけ持つ。localStorage には入れない） ----
 
 let accessToken: string | null = null
+/** アクセストークンの持ち主。出し直しで別の人に替わったことに気づくために持つ */
+let currentUserId: number | null = null
 
-/** ログイン・出し直しで受け取ったアクセストークンを持つ。null で捨てる */
-export function setAccessToken(token: string | null): void {
+/**
+ * ログイン・出し直しで受け取ったアクセストークンと、その持ち主を持つ。
+ * token を null にすると、持ち主も一緒に捨てる
+ */
+export function setAccessToken(token: string | null, userId: number | null = null): void {
   accessToken = token
+  currentUserId = token === null ? null : userId
 }
 
 /** 出し直しもできず、ログインが切れたときに呼ぶ関数（AuthProvider が登録する） */
@@ -49,6 +56,16 @@ let sessionExpiredHandler: (() => void) | null = null
 
 export function setSessionExpiredHandler(handler: (() => void) | null): void {
   sessionExpiredHandler = handler
+}
+
+/**
+ * 出し直したら、別の人の券に替わっていたときに呼ぶ関数（AuthProvider が登録する）。
+ * Cookie はタブの間で共有なので、ほかのタブで別の人がログインすると起きる
+ */
+let accountSwitchedHandler: ((user: User) => void) | null = null
+
+export function setAccountSwitchedHandler(handler: ((user: User) => void) | null): void {
+  accountSwitchedHandler = handler
 }
 
 // ---- 通信 ----
@@ -143,6 +160,8 @@ export async function request<T>(
   schema: z.ZodType<T>,
   options: RequestOptions = {},
 ): Promise<T> {
+  // だれとして送ったかを、最初に覚えておく（やり直すときに、同じ人かを比べる）
+  const sentAs = currentUserId
   try {
     return await requestOnce(path, schema, options)
   } catch (error) {
@@ -157,6 +176,10 @@ export async function request<T>(
       sessionExpiredHandler?.()
     }
     throw refreshError
+  }
+  // 別の人に替わっていたら、やり直さない。前の人のつもりの操作を、別の人として送らないため
+  if (sentAs !== null && currentUserId !== sentAs) {
+    throw new ApiError('ACCOUNT_SWITCHED', ACCOUNT_SWITCHED, 409)
   }
   return requestOnce(path, schema, options)
 }
@@ -196,7 +219,11 @@ async function doRefresh(): Promise<AuthResponse> {
     await delay(RACE_RETRY_DELAY_MS)
     response = await refreshOnce()
   }
-  setAccessToken(response.accessToken)
+  const previousUserId = currentUserId
+  setAccessToken(response.accessToken, response.user.id)
+  if (previousUserId !== null && previousUserId !== response.user.id) {
+    accountSwitchedHandler?.(response.user)
+  }
   return response
 }
 
@@ -216,6 +243,17 @@ export async function waitForRefresh(): Promise<void> {
   if (refreshing) {
     await refreshing.catch(() => undefined)
   }
+}
+
+/**
+ * 通信の失敗か、サーバーの不具合か（機能定義書 01 の6章）。
+ * どちらも、お知らせで「通信に失敗しました…」を出す。サーバーの文（英語や内部の話のこともある）は出さない
+ */
+export function isConnectionOrServerFailure(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return true
+  }
+  return error.status >= 500 || error.code === 'INVALID_RESPONSE'
 }
 
 /** 画面に出すエラーの文。知らない種類のエラーは、つながらないものとして扱う */

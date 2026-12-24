@@ -108,7 +108,7 @@ describe('S-01 新規登録画面', () => {
     await screen.findByRole('heading', { name: 'ログイン成功' })
   })
 
-  it('項目のない失敗はサーバーの文、つながらないときは決まった文をお知らせに出す', async () => {
+  it('サーバーの不具合（500）は、サーバーの文ではなく決まった文をお知らせに出す', async () => {
     server.use(
       http.post('/api/auth/signup', () =>
         HttpResponse.json(fail('INTERNAL_ERROR', 'サーバーでエラーが起きました'), { status: 500 }),
@@ -117,13 +117,39 @@ describe('S-01 新規登録画面', () => {
     const user = await openSignup()
     await fillAll(user)
     await user.click(screen.getByRole('button', { name: '登録する' }))
-    expect(await screen.findByText('サーバーでエラーが起きました')).toBeInTheDocument()
 
-    server.use(http.post('/api/auth/signup', () => HttpResponse.error()))
-    await user.click(screen.getByRole('button', { name: '登録する' }))
     expect(
       await screen.findByText('通信に失敗しました。時間をおいてもう一度お試しください'),
     ).toBeInTheDocument()
+    expect(screen.queryByText('サーバーでエラーが起きました')).toBeNull()
+    // 入力は消さない
+    expect(screen.getByLabelText('メールアドレス')).toHaveValue('taro@example.com')
+  })
+
+  it('つながらないときも、決まった文をお知らせに出す', async () => {
+    server.use(http.post('/api/auth/signup', () => HttpResponse.error()))
+    const user = await openSignup()
+    await fillAll(user)
+    await user.click(screen.getByRole('button', { name: '登録する' }))
+
+    expect(
+      await screen.findByText('通信に失敗しました。時間をおいてもう一度お試しください'),
+    ).toBeInTheDocument()
+  })
+
+  it('項目のない 400 は、サーバーの文をお知らせに出す', async () => {
+    server.use(
+      http.post('/api/auth/signup', () =>
+        HttpResponse.json(fail('INVALID_BODY', '送られた内容の形が正しくありません'), {
+          status: 400,
+        }),
+      ),
+    )
+    const user = await openSignup()
+    await fillAll(user)
+    await user.click(screen.getByRole('button', { name: '登録する' }))
+
+    expect(await screen.findByText('送られた内容の形が正しくありません')).toBeInTheDocument()
   })
 
   it('目のボタンで、パスワードを見せたり隠したりできる', async () => {

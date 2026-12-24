@@ -71,6 +71,75 @@ describe('S-02 ログイン画面', () => {
     expect(await screen.findByText(message)).toBeInTheDocument()
   })
 
+  it('タブの入った next でも、画面が止まらずにトップへ移る（M1）', async () => {
+    const user = await openLogin('/login?next=%2F%09%2Fevil.example')
+
+    await submit(user)
+
+    await screen.findByRole('heading', { name: 'ログイン成功' })
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
+  })
+
+  it('入力ミス（400）は、入力を消さずに、その欄の下に出す', async () => {
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json(
+          fail('VALIDATION_ERROR', 'メールアドレスに使えない文字が入っています', {
+            email: 'メールアドレスに使えない文字が入っています',
+          }),
+          { status: 400 },
+        ),
+      ),
+    )
+    const user = await openLogin()
+
+    await submit(user)
+
+    const email = screen.getByLabelText('メールアドレス')
+    expect(
+      await screen.findByText('メールアドレスに使えない文字が入っています'),
+    ).toBeInTheDocument()
+    expect(email).toHaveAttribute('aria-invalid', 'true')
+    expect(email).toHaveFocus()
+    expect(email).toHaveValue('taro@example.com')
+    expect(screen.getByLabelText('パスワード')).toHaveValue('password1')
+    // ボタンの上には出さない（赤字は、メールアドレスの欄の下の1つだけ）
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('欄の決まらない 400 は、ボタンの上に出して、入力は消さない', async () => {
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json(fail('INVALID_BODY', '送られた内容の形が正しくありません'), {
+          status: 400,
+        }),
+      ),
+    )
+    const user = await openLogin()
+
+    await submit(user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('送られた内容の形が正しくありません')
+    expect(screen.getByLabelText('パスワード')).toHaveValue('password1')
+  })
+
+  it('サーバーの不具合（500）は、サーバーの文ではなく決まった文をお知らせに出す', async () => {
+    server.use(
+      http.post('/api/auth/login', () =>
+        HttpResponse.json(fail('INTERNAL_ERROR', 'サーバーでエラーが起きました'), { status: 500 }),
+      ),
+    )
+    const user = await openLogin()
+
+    await submit(user)
+
+    expect(
+      await screen.findByText('通信に失敗しました。時間をおいてもう一度お試しください'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('サーバーでエラーが起きました')).toBeNull()
+    expect(screen.getByLabelText('パスワード')).toHaveValue('password1')
+  })
+
   it('つながらないときは、お知らせを出す', async () => {
     server.use(http.post('/api/auth/login', () => HttpResponse.error()))
     const user = await openLogin()

@@ -97,10 +97,24 @@ export function checkLoginPassword(value: string): string | null {
 /**
  * ログインのあとに移る先。自分のサイトの中の住所だけを通す。
  * 「//evil.example」のような、ほかのサイトへ移る住所は「/」にする（オープンリダイレクトを防ぐ）
+ *
+ * ブラウザは住所を読むときにタブや改行を取りのぞくので、「/<タブ>/evil.example」は
+ * 「//evil.example」（ほかのサイト）になる。そのまま React Router に渡すと例外で画面が真っ白になる。
+ * だから、制御文字があれば断り、最後にブラウザと同じ読み方（URL）で、自分のサイトのままかを確かめる
  */
 export function safeNext(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) {
+  if (!raw || !raw.startsWith('/') || hasControlChars(raw)) {
     return '/'
   }
-  return raw
+  const origin = window.location.origin
+  let url: URL
+  try {
+    url = new URL(raw, origin)
+  } catch {
+    return '/'
+  }
+  if (url.origin !== origin) {
+    return '/'
+  }
+  return url.pathname + url.search + url.hash
 }

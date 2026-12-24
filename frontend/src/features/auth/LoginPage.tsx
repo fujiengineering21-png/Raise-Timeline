@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ApiError } from '../../api/client'
+import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { useToast } from '../../components/useToast'
 import { CONNECTION_FAILED } from '../../lib/messages'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
@@ -11,8 +11,8 @@ import { TextField } from './TextField'
 import { useAuth } from './useAuth'
 import { checkLoginEmail, checkLoginPassword } from './validation'
 
-/** ボタンの上に出す失敗（パスワード違い・止めている・入力の形） */
-const FORM_ERROR_STATUSES: readonly number[] = [400, 401, 429]
+/** ボタンの上に出し、パスワードの欄を空にする失敗（パスワード違い・止めている） */
+const CLEAR_PASSWORD_STATUSES: readonly number[] = [401, 429]
 
 /** S-02 ログイン画面（機能定義書 01・画面設計 3.3） */
 export function LoginPage() {
@@ -32,14 +32,28 @@ export function LoginPage() {
     mutationFn: login,
     onSuccess: signIn,
     onError: (error) => {
-      if (error instanceof ApiError && FORM_ERROR_STATUSES.includes(error.status)) {
+      if (!(error instanceof ApiError) || isConnectionOrServerFailure(error)) {
+        showToast(CONNECTION_FAILED)
+        return
+      }
+      if (CLEAR_PASSWORD_STATUSES.includes(error.status)) {
         setFormError(error.message)
-        // パスワードの欄だけ空にする
+        // パスワードの欄だけ空にする（機能定義書 01 の6章）
         setPassword('')
         passwordInput.current?.focus()
         return
       }
-      showToast(CONNECTION_FAILED)
+      // 入力ミス（400）は、入力を消さずに、その欄の下に出す（6章）
+      const fieldEmail = error.fields.email ?? null
+      const fieldPassword = error.fields.password ?? null
+      if (fieldEmail || fieldPassword) {
+        setEmailError(fieldEmail)
+        setPasswordError(fieldPassword)
+        ;(fieldEmail ? emailInput : passwordInput).current?.focus()
+        return
+      }
+      // 欄の決まらない失敗（本文の形など）は、ボタンの上に出す。入力は消さない
+      setFormError(error.message)
     },
   })
 

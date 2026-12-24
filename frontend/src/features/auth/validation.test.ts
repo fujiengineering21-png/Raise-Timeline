@@ -101,4 +101,16 @@ describe('ログインのあとに移る先', () => {
     expect(safeNext('//evil.example')).toBe('/')
     expect(safeNext('/\\evil.example')).toBe('/')
   })
+
+  it('タブ・改行などの制御文字が入った住所は、トップにする（ブラウザが取りのぞくと、ほかのサイトになる）', () => {
+    expect(safeNext('/\t/evil.example')).toBe('/')
+    expect(safeNext('/\n/evil.example')).toBe('/')
+    expect(safeNext('/users\u0085')).toBe('/')
+  })
+
+  it('ブラウザと同じ読み方で、自分のサイトの住所に直して返す', () => {
+    expect(safeNext('/users/taro?tab=likes#top')).toBe('/users/taro?tab=likes#top')
+    expect(safeNext('/a/../settings')).toBe('/settings')
+    expect(safeNext('javascript:alert(1)')).toBe('/')
+  })
 })
