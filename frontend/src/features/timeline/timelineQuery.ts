@@ -12,10 +12,14 @@ export interface FeedPage extends TimelinePage {
 
 export type Feed = InfiniteData<FeedPage>
 
-const TABS: readonly TimelineTab[] = ['all', 'following']
-
 export function timelineKey(tab: TimelineTab) {
   return ['timeline', tab] as const
+}
+
+/** 最初の20件を読む。読んだときのいちばん上の ID を覚える（0件なら 0） */
+export async function fetchFirstPage(tab: TimelineTab): Promise<FeedPage> {
+  const page = await fetchTimeline(tab, null)
+  return { ...page, sinceId: page.items[0]?.id ?? 0 }
 }
 
 /**
@@ -26,10 +30,10 @@ export function timelineKey(tab: TimelineTab) {
 export function timelineQueryOptions(tab: TimelineTab) {
   return infiniteQueryOptions({
     queryKey: timelineKey(tab),
-    queryFn: async ({ pageParam }): Promise<FeedPage> => {
-      const page = await fetchTimeline(tab, pageParam)
-      return { ...page, sinceId: pageParam === null ? (page.items[0]?.id ?? 0) : null }
-    },
+    queryFn: async ({ pageParam }): Promise<FeedPage> =>
+      pageParam === null
+        ? fetchFirstPage(tab)
+        : { ...(await fetchTimeline(tab, pageParam)), sinceId: null },
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     staleTime: Infinity,
@@ -63,34 +67,76 @@ function mapItems(feed: Feed, change: (items: Post[], index: number) => Post[]):
   }
 }
 
+/** 投稿・編集・削除をした回数。読み直しの途中に変わったら、読み直しをやり直す */
+const changeCounts = new WeakMap<QueryClient, number>()
+
+function changeCount(client: QueryClient): number {
+  return changeCounts.get(client) ?? 0
+}
+
+const ALL_FEEDS = { queryKey: ['timeline'] } as const
+
+/**
+ * 一覧を書き換える（自分の投稿・編集・削除）。サーバーで変わったあとに呼ぶ。
+ * - 続きを読んでいる最中なら、先に止める。止めないと、読み終わったときに
+ *   「読み始めた時点の一覧＋続き」で上書きされて、この変更が消える（2026-12-27 の点検 C）。
+ *   止めた続きは、目印がまた見える所に来たときに読み直す
+ * - 最初の20件を読んでいる最中（まだ一覧がない）なら、読み直す。
+ *   サーバーではもう変わっているので、読み直せば変更が入る
+ */
+async function changeFeeds(client: QueryClient, change: (feed: Feed) => Feed): Promise<void> {
+  changeCounts.set(client, changeCount(client) + 1)
+  await client.cancelQueries(ALL_FEEDS)
+  for (const query of client.getQueryCache().findAll(ALL_FEEDS)) {
+    if (client.getQueryData<Feed>(query.queryKey)) {
+      client.setQueryData<Feed>(query.queryKey, (feed) => (feed ? change(feed) : feed))
+    } else {
+      void client.refetchQueries({ queryKey: query.queryKey, exact: true })
+    }
+  }
+}
+
 /**
  * 自分の投稿を、いちばん上に足す（R-306）。
  * 自分の投稿は「すべて」にも「フォロー中」にも出る（R-201・R-202）ので、両方に足す
  */
-export function prependPost(client: QueryClient, post: Post): void {
-  for (const tab of TABS) {
-    client.setQueryData<Feed>(timelineKey(tab), (feed) =>
-      feed
-        ? mapItems(feed, (items, index) =>
-            index === 0 ? [post, ...items.filter((item) => item.id !== post.id)] : items,
-          )
-        : feed,
-    )
-  }
+export function prependPost(client: QueryClient, post: Post): Promise<void> {
+  return changeFeeds(client, (feed) =>
+    mapItems(feed, (items, index) =>
+      index === 0 ? [post, ...items.filter((item) => item.id !== post.id)] : items,
+    ),
+  )
 }
 
 /** 編集した投稿に入れ替える。並び順は変えない（R-308） */
-export function replacePost(client: QueryClient, post: Post): void {
-  client.setQueriesData<Feed>({ queryKey: ['timeline'] }, (feed) =>
-    feed
-      ? mapItems(feed, (items) => items.map((item) => (item.id === post.id ? post : item)))
-      : feed,
+export function replacePost(client: QueryClient, post: Post): Promise<void> {
+  return changeFeeds(client, (feed) =>
+    mapItems(feed, (items) => items.map((item) => (item.id === post.id ? post : item))),
   )
 }
 
 /** 一覧から投稿を外す（R-310。404 のときも外す） */
-export function removePost(client: QueryClient, id: number): void {
-  client.setQueriesData<Feed>({ queryKey: ['timeline'] }, (feed) =>
-    feed ? mapItems(feed, (items) => items.filter((item) => item.id !== id)) : feed,
+export function removePost(client: QueryClient, id: number): Promise<void> {
+  return changeFeeds(client, (feed) =>
+    mapItems(feed, (items) => items.filter((item) => item.id !== id)),
   )
+}
+
+/**
+ * 最新の20件を読み直して、一覧をその20件にする（R-207。2026-12-27 の点検 G）。
+ * - 読めるまでは、今の一覧を残す。失敗したら throw する（一覧はそのまま）
+ * - 読んでいる途中に自分が投稿・編集・削除したら、読み直しをやり直す
+ *   （先に出た返事には、その変更が入っていないかもしれないため）
+ */
+export async function reloadFeed(client: QueryClient, tab: TimelineTab): Promise<void> {
+  let page: FeedPage
+  let before: number
+  do {
+    before = changeCount(client)
+    page = await fetchFirstPage(tab)
+  } while (before !== changeCount(client))
+  const key = timelineKey(tab)
+  // 続きを読んでいる最中なら止める（読み終わったときに、古い一覧で上書きしないように）
+  await client.cancelQueries({ queryKey: key, exact: true })
+  client.setQueryData<Feed>(key, { pages: [page], pageParams: [null] })
 }

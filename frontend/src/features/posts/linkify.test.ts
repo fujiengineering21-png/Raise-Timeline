@@ -23,4 +23,43 @@ describe('本文のリンク（R-305）', () => {
       { text: '<b>"', isLink: false },
     ])
   })
+
+  // 2026-12-27 の点検（B）：空白で区切るだけだと、日本語の文まで URL に入っていた
+  it('URL のすぐ後ろに日本語が続いても、日本語はリンクに入れない', () => {
+    expect(splitLinks('詳しくはhttps://example.com/aを見てね。')).toEqual([
+      { text: '詳しくは', isLink: false },
+      { text: 'https://example.com/a', isLink: true },
+      { text: 'を見てね。', isLink: false },
+    ])
+    expect(splitLinks('（https://example.com）')).toEqual([
+      { text: '（', isLink: false },
+      { text: 'https://example.com', isLink: true },
+      { text: '）', isLink: false },
+    ])
+  })
+
+  it('最後の句読点と、対になっていない閉じかっこはリンクに入れない', () => {
+    expect(splitLinks('見て https://example.com/a. ね')).toEqual([
+      { text: '見て ', isLink: false },
+      { text: 'https://example.com/a', isLink: true },
+      { text: '. ね', isLink: false },
+    ])
+    expect(splitLinks('(https://example.com/a),')).toEqual([
+      { text: '(', isLink: false },
+      { text: 'https://example.com/a', isLink: true },
+      { text: '),', isLink: false },
+    ])
+  })
+
+  it('URL の中のかっこ・検索の部分・# はそのまま残す', () => {
+    const wiki = 'https://en.wikipedia.org/wiki/Foo_(bar)'
+    expect(splitLinks(wiki)).toEqual([{ text: wiki, isLink: true }])
+    const query = 'https://example.com/s?q=1&x=%E3%81%82#top'
+    expect(splitLinks(query)).toEqual([{ text: query, isLink: true }])
+  })
+
+  it('https:// のあとに何もなければ、リンクにしない', () => {
+    expect(splitLinks('https://。')).toEqual([{ text: 'https://。', isLink: false }])
+    expect(splitLinks('https://.')).toEqual([{ text: 'https://.', isLink: false }])
+  })
 })

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { fail, makePost, myPost, ok } from '../../test/fixtures'
@@ -12,6 +12,15 @@ function counter(): HTMLElement {
     throw new Error('字数の表示が見つかりません')
   }
   return text.parentElement
+}
+
+/** 返事を止めておく。open() を呼ぶまで、await gate.wait が終わらない（通信が遅いときを試す） */
+function makeGate() {
+  let open: () => void = () => undefined
+  const wait = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { wait, open: () => open() }
 }
 
 /** POST /api/posts の作り物。届いた本文を覚えて、太郎の投稿として返す */
@@ -116,6 +125,30 @@ describe('投稿する（F-09・R-301〜R-306）', () => {
 
     expect(submitButton()).toBeDisabled()
     await screen.findByText('投稿しました')
+  })
+
+  // 2026-12-27 の点検（F）：送っている間に打った次の文が、送れたときに消えていた
+  it('送っている間は入力欄を変えられない。送れたら空にする', async () => {
+    serveTimeline([])
+    const gate = makeGate()
+    server.use(
+      http.post('/api/posts', async () => {
+        await gate.wait
+        return HttpResponse.json(ok(myPost(1, { body: 'こんにちは' })), { status: 201 })
+      }),
+    )
+    const user = await openHome()
+
+    await user.type(postInput(), 'こんにちは')
+    await user.click(submitButton())
+    expect(postInput()).toHaveAttribute('readonly')
+    await user.type(postInput(), '次の投稿')
+    expect(postInput()).toHaveValue('こんにちは')
+
+    gate.open()
+    await screen.findByText('投稿しました')
+    expect(postInput()).toHaveValue('')
+    expect(postInput()).not.toHaveAttribute('readonly')
   })
 
   it('サーバーで断られたら、入力欄の下にその文を出し、本文は残す', async () => {
@@ -232,6 +265,83 @@ describe('編集する（F-10・S-05）', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('article', { name: '太郎さんの投稿' })).toHaveTextContent('前の本文')
+  })
+
+  // 2026-12-27 の点検（K）：前後の空白や改行を足しただけで保存でき、「編集済み」になっていた
+  it('前後に空白や改行を足しただけなら、変えたことにしない（「保存」は押せず、すぐ閉じる）', async () => {
+    serveTimeline([myPost(1, { body: '前の本文' })])
+    const user = await openHome()
+
+    await chooseMenu(user, '編集')
+    const dialog = screen.getByRole('dialog', { name: '投稿を編集' })
+    const input = within(dialog).getByRole('textbox', { name: '本文' })
+    await user.type(input, '   ')
+    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
+    await user.type(input, '{Enter}{Enter}')
+    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  // 2026-12-27 の点検（D）：日本語の変換を取り消す Esc で、モーダルが閉じようとしていた
+  it('日本語を変換している間の Esc では、閉じない・聞かない', async () => {
+    serveTimeline([myPost(1, { body: '前の本文' })])
+    const user = await openHome()
+
+    await chooseMenu(user, '編集')
+    const dialog = screen.getByRole('dialog', { name: '投稿を編集' })
+    const input = within(dialog).getByRole('textbox', { name: '本文' })
+    // 何も変えていなくても、変換中の Esc では閉じない
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true })
+    expect(screen.getByRole('dialog', { name: '投稿を編集' })).toBeInTheDocument()
+
+    await user.type(input, '！')
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true })
+    // 古いブラウザ（Safari など）は、変換中のキーを keyCode 229 で知らせる
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(input).toHaveValue('前の本文！')
+
+    // 変換を終えたあとの Esc では、いつもどおり聞く
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.getByRole('alertdialog', { name: '変更を捨てますか？' })).toBeInTheDocument()
+  })
+
+  // 2026-12-27 の点検（E）：保存の途中で閉じても保存され、あとで開いたモーダルまで閉じていた
+  it('保存している間は閉じられない。保存できたら閉じて知らせる', async () => {
+    serveTimeline([myPost(1, { body: '前の本文' })])
+    const gate = makeGate()
+    server.use(
+      http.put('/api/posts/1', async () => {
+        await gate.wait
+        return HttpResponse.json(
+          ok(myPost(1, { body: '前の本文！', editedAt: '2026-12-24T01:00:00Z' })),
+        )
+      }),
+    )
+    const user = await openHome()
+
+    await chooseMenu(user, '編集')
+    const dialog = screen.getByRole('dialog', { name: '投稿を編集' })
+    await user.type(within(dialog).getByRole('textbox', { name: '本文' }), '！')
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    expect(within(dialog).getByRole('button', { name: '閉じる' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'キャンセル' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    const overlay = dialog.parentElement
+    if (overlay) {
+      fireEvent.mouseDown(overlay)
+    }
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('dialog', { name: '投稿を編集' })).toBeInTheDocument()
+
+    gate.open()
+    expect(await screen.findByText('投稿を編集しました')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('article', { name: '太郎さんの投稿' })).toHaveTextContent('編集済み')
   })
 
   it('Tab の選択は、モーダルの外に出ない（N-24）', async () => {

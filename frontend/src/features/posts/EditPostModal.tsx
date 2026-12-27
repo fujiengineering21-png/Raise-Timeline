@@ -21,13 +21,19 @@ interface EditPostModalProps {
  * 投稿編集モーダル（S-05。画面設計 3.6）。
  * - 何も変えていないときは「保存」を押せない
  * - 変えたあとに閉じると「変更を捨てますか？」と聞く
- * - Esc・「×」・「キャンセル」・外側で閉じる
+ * - Esc・「×」・「キャンセル」・外側で閉じる。保存している間は閉じない
  */
 export function EditPostModal({ post, onSaved, onGone, onClose }: EditPostModalProps) {
   const composerRef = useRef<ComposerHandle>(null)
   const [askDiscard, setAskDiscard] = useState(false)
+  // 保存している間は閉じられなくする。閉じても保存は止まらないので、
+  // 「捨てた」つもりの変更が保存されてしまうため（2026-12-27 の点検 E）
+  const [saving, setSaving] = useState(false)
 
   const requestClose = () => {
+    if (saving) {
+      return
+    }
     if (composerRef.current?.isDirty()) {
       setAskDiscard(true)
       return
@@ -36,6 +42,7 @@ export function EditPostModal({ post, onSaved, onGone, onClose }: EditPostModalP
   }
 
   const save = async (body: string) => {
+    setSaving(true)
     try {
       onSaved(await updatePost(post.id, body))
     } catch (error) {
@@ -44,6 +51,8 @@ export function EditPostModal({ post, onSaved, onGone, onClose }: EditPostModalP
         return
       }
       throw error
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -58,6 +67,7 @@ export function EditPostModal({ post, onSaved, onGone, onClose }: EditPostModalP
         <button
           type="button"
           aria-label="閉じる"
+          disabled={saving}
           className={`${ICON_BUTTON} text-ink`}
           onClick={requestClose}
         >

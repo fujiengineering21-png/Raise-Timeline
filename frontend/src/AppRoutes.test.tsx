@@ -1,8 +1,9 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { authResponse, emptyPage, fail, jiro, ok } from './test/fixtures'
+import { refreshSession } from './api/client'
+import { authResponse, emptyPage, fail, jiro, makePost, myPost, ok } from './test/fixtures'
 import { refreshSucceeds } from './test/handlers'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
@@ -91,6 +92,54 @@ describe('住所の案内', () => {
     expect(await screen.findByText('次郎')).toBeInTheDocument()
     expect(screen.queryByText('太郎')).toBeNull()
     expect(location()).toHaveTextContent(/^\/$/)
+  })
+
+  // 2026-12-27 の点検（A）：切り替わっても画面が作り直されず、前の人の下書きと「…」が残っていた。
+  // そのまま「投稿する」を押すと、前の人の下書きが、新しい人の名前で投稿されてしまう
+  it('別の人に切り替わったら、前の人の下書き・一覧・「…」を残さない', async () => {
+    let refreshes = 0
+    let posted = false
+    server.use(
+      http.post('/api/auth/refresh', () => {
+        refreshes += 1
+        return HttpResponse.json(
+          ok(refreshes === 1 ? authResponse('access-taro') : authResponse('access-jiro', jiro)),
+        )
+      }),
+      // 太郎には自分の投稿として、次郎には他の人の投稿として返す
+      http.get('/api/timeline', ({ request }) =>
+        HttpResponse.json(
+          ok({
+            items: [
+              request.headers.get('Authorization') === 'Bearer access-jiro'
+                ? makePost(1, { body: '次郎が見る一覧' })
+                : myPost(1, { body: '太郎が見る一覧' }),
+            ],
+            nextCursor: null,
+          }),
+        ),
+      ),
+      http.post('/api/posts', () => {
+        posted = true
+        return HttpResponse.json(ok(myPost(2)), { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp('/')
+    const card = await screen.findByRole('article')
+    expect(within(card).getByRole('button', { name: 'メニュー' })).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'いまどうしてる？' }), '太郎の下書き')
+
+    // 裏の出し直し（30秒ごとの確認などで起きる）で、ほかのタブでログインした次郎に替わる
+    await act(async () => {
+      await refreshSession()
+    })
+
+    expect(await screen.findByText('次郎が見る一覧')).toBeInTheDocument()
+    expect(screen.queryByText('太郎が見る一覧')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'メニュー' })).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'いまどうしてる？' })).toHaveValue('')
+    expect(posted).toBe(false)
   })
 
   it('使っている途中で出し直しもできなくなったら、案内つきでログイン画面へ移る', async () => {

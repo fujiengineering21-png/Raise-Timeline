@@ -63,6 +63,11 @@ export function Modal({
       if (openStack[openStack.length - 1] !== id || !box) {
         return
       }
+      // 日本語の変換中のキー（変換の取り消しの Esc など）は、変換に任せる（2026-12-27 の点検 D）。
+      // 古い Safari などは isComposing を付けず、keyCode 229 で知らせる
+      if (event.isComposing || event.keyCode === 229) {
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         requestCloseRef.current()

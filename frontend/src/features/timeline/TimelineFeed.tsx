@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { BUTTON_OUTLINE } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { Spinner } from '../../components/Spinner'
 import { useToast } from '../../components/useToast'
 import { EditPostModal } from '../posts/EditPostModal'
 import { deletePost, type Post, type TimelineTab } from '../posts/postApi'
@@ -25,16 +26,6 @@ function Skeletons() {
         <div key={index} className="mx-4 my-3 h-24 animate-pulse rounded-xl bg-line" />
       ))}
     </div>
-  )
-}
-
-function Spinner() {
-  return (
-    <div
-      role="status"
-      aria-label="読み込み中"
-      className="mx-auto my-5 size-7 animate-spin rounded-full border-[3px] border-notice border-t-primary"
-    />
   )
 }
 
@@ -94,13 +85,13 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
     setDeleting(null)
     deletePost(post.id).then(
       () => {
-        removePost(queryClient, post.id)
+        void removePost(queryClient, post.id)
         showToast('投稿を削除しました')
       },
       (error: unknown) => {
         // もうない投稿は、サーバーの文を出して、一覧から外す（03 の6章）
         if (error instanceof ApiError && error.status === 404) {
-          removePost(queryClient, post.id)
+          void removePost(queryClient, post.id)
           showToast(error.message)
           return
         }
@@ -142,13 +133,15 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
         <EditPostModal
           post={editing}
           onSaved={(post) => {
-            setEditing(null)
-            replacePost(queryClient, post)
+            // 閉じるのは、保存した投稿のモーダルだけ（あとで別の投稿の編集を開いていたら、閉じない）
+            setEditing((current) => (current?.id === post.id ? null : current))
+            void replacePost(queryClient, post)
             showToast('投稿を編集しました')
           }}
           onGone={(message) => {
-            removePost(queryClient, editing.id)
-            setEditing(null)
+            const goneId = editing.id
+            setEditing((current) => (current?.id === goneId ? null : current))
+            void removePost(queryClient, goneId)
             showToast(message)
           }}
           onClose={() => setEditing(null)}

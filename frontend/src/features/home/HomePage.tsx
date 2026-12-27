@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { isComposeRequest } from '../../components/composeRequest'
+import { Spinner } from '../../components/Spinner'
 import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { Composer, type ComposerHandle } from '../posts/Composer'
@@ -9,8 +10,9 @@ import { createPost, type TimelineTab } from '../posts/postApi'
 import { NewPostsNotice } from '../timeline/NewPostsNotice'
 import { loadTab, saveTab } from '../timeline/tabStorage'
 import { TimelineFeed } from '../timeline/TimelineFeed'
-import { prependPost, timelineKey, timelineQueryOptions } from '../timeline/timelineQuery'
+import { prependPost, timelineQueryOptions } from '../timeline/timelineQuery'
 import { useNewPostsCheck } from '../timeline/useNewPostsCheck'
+import { useTimelineReload } from '../timeline/useTimelineReload'
 import { PULL_THRESHOLD, usePullToRefresh } from '../timeline/usePullToRefresh'
 
 const TABS: readonly { key: TimelineTab; label: string }[] = [
@@ -33,13 +35,15 @@ export function HomePage() {
   const query = useInfiniteQuery(timelineQueryOptions(tab))
   const since = query.data?.pages[0]?.sinceId ?? null
   const { hasNew, dismiss } = useNewPostsCheck(tab, since)
+  const { reload: reloadLatest, reloading } = useTimelineReload(tab)
 
-  // 最新の20件を読み直す（タブの押し直し・お知らせ・引っぱる。R-207）
+  // 最新の20件を読み直す（タブの押し直し・お知らせ・引っぱる。R-207）。
+  // 読めるまでは今の一覧を残す。失敗しても一覧は消さない（02 の6章）
   const reload = useCallback(() => {
     dismiss()
     window.scrollTo(0, 0)
-    void queryClient.resetQueries({ queryKey: timelineKey(tab), exact: true })
-  }, [dismiss, queryClient, tab])
+    reloadLatest()
+  }, [dismiss, reloadLatest])
 
   const pulled = usePullToRefresh(reload)
 
@@ -64,7 +68,7 @@ export function HomePage() {
 
   const submitPost = async (body: string) => {
     const post = await createPost(body)
-    prependPost(queryClient, post)
+    await prependPost(queryClient, post)
     showToast('投稿しました')
   }
 
@@ -102,6 +106,7 @@ export function HomePage() {
             : '下に引っぱると最新を読み込みます'}
         </p>
       )}
+      {reloading && <Spinner label="最新の投稿を読み込み中" />}
       <div className="border-b border-line">
         <Composer
           ref={composerRef}

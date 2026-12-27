@@ -24,7 +24,7 @@ interface ComposerProps {
   submitLabel: string
   /** 通信の失敗・サーバーの不具合のときの文（03 の6章） */
   failText: string
-  /** 送る。整えた本文を渡す。失敗したら throw する（入力は残る） */
+  /** 送る。整えた本文を渡す。失敗したら throw する（入力は残る）。送っている間は、欄とキャンセルを止める */
   onSubmit: (body: string) => Promise<void>
   /** 最初に入れておく本文（編集のとき） */
   initialBody?: string
@@ -77,18 +77,21 @@ export function Composer({
   const [serverError, setServerError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
+  // 変えたかは、整えたあとの本文で比べる。前後の空白や改行を足しただけでは、
+  // 保存される本文が同じなので、変えたことにしない（画面設計 3.6。2026-12-27 の点検 K）
+  const changed = normalizeBody(value) !== normalizeBody(initialBody)
+
   useImperativeHandle(
     ref,
     () => ({
       focus: () => textareaRef.current?.focus(),
-      isDirty: () => value !== initialBody,
+      isDirty: () => changed,
     }),
-    [value, initialBody],
+    [changed],
   )
 
   const left = BODY_MAX - bodyLength(value)
   const problem = checkBody(value)
-  const changed = value !== initialBody
   const canSubmit = !sending && problem === null && (!requireChange || changed)
   // 字数の問題は、色とボタンで知らせる。使えない文字は、気づけるように文で出す
   const message = serverError ?? (problem === BODY_CONTROL_MESSAGE ? problem : null)
@@ -135,6 +138,8 @@ export function Composer({
           placeholder={placeholder}
           aria-label={placeholder}
           aria-invalid={message !== null || left < 0}
+          // 送っている間は変えられなくする。送れたら欄を空にするので、その間に打った文が消えるため（点検 F）
+          readOnly={sending}
           rows={3}
           className="block min-h-[52px] w-full resize-y border-none py-2 text-[19px] outline-none"
           onChange={(event) => {
@@ -155,7 +160,7 @@ export function Composer({
             {left}
           </span>
           {onCancel && (
-            <button type="button" className={BUTTON_OUTLINE} onClick={onCancel}>
+            <button type="button" className={BUTTON_OUTLINE} disabled={sending} onClick={onCancel}>
               キャンセル
             </button>
           )}

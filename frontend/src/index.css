@@ -14,6 +14,15 @@
   --color-notice-ink: #0b5c94;
 }
 
+/*
+ * ブラウザの標準の「引っぱって再読み込み」（Android の Chrome など）を止める。
+ * 下に引っぱったときは、アプリの読み直し（R-207）だけを動かし、ページごと読み直して下書きを消さない
+ */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
 body {
   margin: 0;
   font-family:
