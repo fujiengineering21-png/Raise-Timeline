@@ -91,10 +91,11 @@ export function AppLayout({ children }: AppLayoutProps) {
         </NavLink>
         <UnavailableNavItem icon="search" label="検索" />
         <UnavailableNavItem icon="user" label="プロフィール" />
+        {/* スマホの幅では出さない（右下の丸いボタンを使う）。BUTTON_PRIMARY の inline-flex に勝つよう max-sm: で消す */}
         <button
           type="button"
           aria-label="投稿する"
-          className={`${BUTTON_PRIMARY} mt-3 hidden size-[52px] p-0 text-[17px] sm:inline-flex lg:h-auto lg:w-auto lg:p-3.5`}
+          className={`${BUTTON_PRIMARY} mt-3 size-[52px] p-0 text-[17px] max-sm:hidden lg:h-auto lg:w-auto lg:p-3.5`}
           onClick={requestCompose}
         >
           <span className="lg:hidden">
