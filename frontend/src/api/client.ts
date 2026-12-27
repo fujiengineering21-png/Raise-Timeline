@@ -51,6 +51,11 @@ export function setAccessToken(token: string | null, userId: number | null = nul
   currentUserId = token === null ? null : userId
 }
 
+/** 今ログインしている人の ID（アクセストークンの持ち主）。ログインしていなければ null */
+export function getCurrentUserId(): number | null {
+  return currentUserId
+}
+
 /** 出し直しもできず、ログインが切れたときに呼ぶ関数（AuthProvider が登録する） */
 let sessionExpiredHandler: (() => void) | null = null
 

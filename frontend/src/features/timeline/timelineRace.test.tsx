@@ -190,4 +190,45 @@ describe('最新の読み直し（G・R-207）', () => {
     expect(articles()[0]).toHaveTextContent('新しい投稿')
     expect(articles()).toHaveLength(3)
   })
+
+  it('続きを読んでいる間に読み直しても、あとから届いた続きで、古い一覧に戻らない', async () => {
+    const posts = postsDesc(7)
+    const held = serveTimelineHeld(
+      posts,
+      (params, index) => isNextPage(params) && index === 1,
+      PAGE,
+    )
+    const user = await openHome()
+    await screen.findByText('投稿7')
+    act(() => intersectAll())
+    await waitFor(() => expect(held.calls).toHaveLength(2))
+
+    posts.unshift(makePost(8))
+    await user.click(screen.getByRole('tab', { name: 'すべて' }))
+    expect(await screen.findByText('投稿8')).toBeInTheDocument()
+    await finishNextPage(held.release)
+
+    // 読み直した一覧（8〜4）の続き（3〜1）を読む。古い一覧（7〜1）で上書きされると、投稿8が消える
+    expect(screen.getByText('投稿8')).toBeInTheDocument()
+    expect(articles()).toHaveLength(8)
+  })
+
+  it('読み直している間に、もう一度押しても、重ねて読まない', async () => {
+    const held = serveTimelineHeld(
+      postsDesc(2),
+      (params, index) => !isNextPage(params) && index > 0,
+    )
+    const user = await openHome()
+    await screen.findByText('投稿2')
+
+    await user.click(screen.getByRole('tab', { name: 'すべて' }))
+    await waitFor(() => expect(held.calls).toHaveLength(2))
+    await user.click(screen.getByRole('tab', { name: 'すべて' }))
+    held.release()
+    await waitFor(() =>
+      expect(screen.queryByRole('status', { name: '最新の投稿を読み込み中' })).toBeNull(),
+    )
+
+    expect(held.calls).toHaveLength(2)
+  })
 })

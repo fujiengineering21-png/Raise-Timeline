@@ -135,8 +135,12 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
           onSaved={(post) => {
             // 閉じるのは、保存した投稿のモーダルだけ（あとで別の投稿の編集を開いていたら、閉じない）
             setEditing((current) => (current?.id === post.id ? null : current))
-            void replacePost(queryClient, post)
-            showToast('投稿を編集しました')
+            // 保存の途中に別の人に替わっていたら、一覧を書き換えず、お知らせも出さない（点検 LOW-1）
+            void replacePost(queryClient, post).then((replaced) => {
+              if (replaced) {
+                showToast('投稿を編集しました')
+              }
+            })
           }}
           onGone={(message) => {
             const goneId = editing.id

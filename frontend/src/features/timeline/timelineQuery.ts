@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { getCurrentUserId } from '../../api/client'
 import { fetchTimeline, type Post, type TimelinePage, type TimelineTab } from '../posts/postApi'
 
 /** 一覧の1回分。最初の回だけ、読んだときのいちばん上の ID を覚える（お知らせの since） */
@@ -97,22 +98,40 @@ async function changeFeeds(client: QueryClient, change: (feed: Feed) => Feed): P
 }
 
 /**
- * 自分の投稿を、いちばん上に足す（R-306）。
- * 自分の投稿は「すべて」にも「フォロー中」にも出る（R-201・R-202）ので、両方に足す
+ * 送った投稿が、今ログインしている人のものか。
+ * 送っている途中に、ほかのタブで別の人がログインして替わっていたら false。
+ * そのときは、前の人の投稿を、次の人の一覧に入れない（入れると「…」まで出る。2026-12-27 の点検 LOW-1）
  */
-export function prependPost(client: QueryClient, post: Post): Promise<void> {
-  return changeFeeds(client, (feed) =>
+function isCurrentUsers(post: Post): boolean {
+  return post.author.id === getCurrentUserId()
+}
+
+/**
+ * 自分の投稿を、いちばん上に足す（R-306）。
+ * 自分の投稿は「すべて」にも「フォロー中」にも出る（R-201・R-202）ので、両方に足す。
+ * 人が替わっていて足さなかったら false
+ */
+export async function prependPost(client: QueryClient, post: Post): Promise<boolean> {
+  if (!isCurrentUsers(post)) {
+    return false
+  }
+  await changeFeeds(client, (feed) =>
     mapItems(feed, (items, index) =>
       index === 0 ? [post, ...items.filter((item) => item.id !== post.id)] : items,
     ),
   )
+  return true
 }
 
-/** 編集した投稿に入れ替える。並び順は変えない（R-308） */
-export function replacePost(client: QueryClient, post: Post): Promise<void> {
-  return changeFeeds(client, (feed) =>
+/** 編集した投稿に入れ替える。並び順は変えない（R-308）。人が替わっていて入れ替えなかったら false */
+export async function replacePost(client: QueryClient, post: Post): Promise<boolean> {
+  if (!isCurrentUsers(post)) {
+    return false
+  }
+  await changeFeeds(client, (feed) =>
     mapItems(feed, (items) => items.map((item) => (item.id === post.id ? post : item))),
   )
+  return true
 }
 
 /** 一覧から投稿を外す（R-310。404 のときも外す） */
@@ -122,21 +141,45 @@ export function removePost(client: QueryClient, id: number): Promise<void> {
   )
 }
 
+/** 読み直しの結果。stale は、読み直しの途中で一覧が作り直された（書き込まなかった） */
+export type ReloadResult = 'reloaded' | 'stale'
+
 /**
  * 最新の20件を読み直して、一覧をその20件にする（R-207。2026-12-27 の点検 G）。
  * - 読めるまでは、今の一覧を残す。失敗したら throw する（一覧はそのまま）
  * - 読んでいる途中に自分が投稿・編集・削除したら、読み直しをやり直す
  *   （先に出た返事には、その変更が入っていないかもしれないため）
+ * - 読み直しを始めたときの一覧と、書き込むときの一覧が違えば、書き込まずに 'stale' を返す。
+ *   失敗しても throw しない（知らせない）。2026-12-27 の点検 HIGH-1・HIGH-2
+ *   - 人が替わった（clear() で消えて、次の人の一覧ができた）：前の人の一覧を次の人に出さない
+ *   - タブを替えた（一覧が片づけられた）：戻ったときに、古い一覧を使わずに最新を読む
  */
-export async function reloadFeed(client: QueryClient, tab: TimelineTab): Promise<void> {
-  let page: FeedPage
-  let before: number
-  do {
-    before = changeCount(client)
-    page = await fetchFirstPage(tab)
-  } while (before !== changeCount(client))
+export async function reloadFeed(client: QueryClient, tab: TimelineTab): Promise<ReloadResult> {
   const key = timelineKey(tab)
+  const findFeed = () => client.getQueryCache().find({ queryKey: key, exact: true })
+  const target = findFeed()
+  const isCurrent = () => target !== undefined && findFeed() === target
+  let page: FeedPage
+  try {
+    let before: number
+    do {
+      before = changeCount(client)
+      page = await fetchFirstPage(tab)
+    } while (before !== changeCount(client) && isCurrent())
+  } catch (error) {
+    if (!isCurrent()) {
+      return 'stale'
+    }
+    throw error
+  }
+  if (!isCurrent()) {
+    return 'stale'
+  }
   // 続きを読んでいる最中なら止める（読み終わったときに、古い一覧で上書きしないように）
   await client.cancelQueries({ queryKey: key, exact: true })
+  if (!isCurrent()) {
+    return 'stale'
+  }
   client.setQueryData<Feed>(key, { pages: [page], pageParams: [null] })
+  return 'reloaded'
 }

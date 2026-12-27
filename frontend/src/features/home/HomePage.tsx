@@ -38,11 +38,15 @@ export function HomePage() {
   const { reload: reloadLatest, reloading } = useTimelineReload(tab)
 
   // 最新の20件を読み直す（タブの押し直し・お知らせ・引っぱる。R-207）。
-  // 読めるまでは今の一覧を残す。失敗しても一覧は消さない（02 の6章）
+  // 読めるまでは今の一覧を残す。失敗しても一覧は消さない（02 の6章）。
+  // 「新しい投稿があります」は、読めてから消す。失敗したら残して、もう一度押せるようにする
   const reload = useCallback(() => {
-    dismiss()
     window.scrollTo(0, 0)
-    reloadLatest()
+    void reloadLatest().then((reloaded) => {
+      if (reloaded) {
+        dismiss()
+      }
+    })
   }, [dismiss, reloadLatest])
 
   const pulled = usePullToRefresh(reload)
@@ -68,8 +72,10 @@ export function HomePage() {
 
   const submitPost = async (body: string) => {
     const post = await createPost(body)
-    await prependPost(queryClient, post)
-    showToast('投稿しました')
+    // 送っている途中に別の人に替わっていたら、一覧に入れず、お知らせも出さない（点検 LOW-1）
+    if (await prependPost(queryClient, post)) {
+      showToast('投稿しました')
+    }
   }
 
   return (

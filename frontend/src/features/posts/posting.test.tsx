@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { fail, makePost, myPost, ok } from '../../test/fixtures'
+import { makeGate } from '../../test/gate'
 import { openHome, postInput, postsDesc, serveTimeline, submitButton } from '../../test/timeline'
 import { server } from '../../test/server'
 import type { Post } from './postApi'
@@ -12,15 +13,6 @@ function counter(): HTMLElement {
     throw new Error('字数の表示が見つかりません')
   }
   return text.parentElement
-}
-
-/** 返事を止めておく。open() を呼ぶまで、await gate.wait が終わらない（通信が遅いときを試す） */
-function makeGate() {
-  let open: () => void = () => undefined
-  const wait = new Promise<void>((resolve) => {
-    open = resolve
-  })
-  return { wait, open: () => open() }
 }
 
 /** POST /api/posts の作り物。届いた本文を覚えて、太郎の投稿として返す */

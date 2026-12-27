@@ -99,6 +99,22 @@ describe('新しい投稿のお知らせ（R-212）', () => {
     expect(calls[1]?.get('since')).toBe('3')
   })
 
+  it('押して読み直しに失敗したら、お知らせを残す（もう一度押せる）', async () => {
+    serveTimeline(postsDesc(2))
+    serveHasNew()
+    const user = await openHome()
+    await screen.findByText('投稿2')
+    waitInterval()
+    const notice = await screen.findByRole('button', { name: NOTICE })
+
+    server.use(http.get('/api/timeline', () => HttpResponse.error()))
+    await user.click(notice)
+
+    expect(await screen.findByText('最新の投稿を読み込めませんでした')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: NOTICE })).toBeInTheDocument()
+    expect(screen.getByText('投稿2')).toBeInTheDocument()
+  })
+
   it('投稿がまだ1件もないときも since=0 で聞き、だれかが最初の投稿をしたら知らせる', async () => {
     serveTimeline([])
     let othersPosted = false
