@@ -1,4 +1,5 @@
 import type { AuthResponse, User } from '../api/schemas'
+import type { Post, TimelinePage } from '../features/posts/postApi'
 
 export const taro: User = {
   id: 1,
@@ -29,4 +30,33 @@ export function ok<T>(data: T) {
 /** 失敗の包み */
 export function fail(code: string, message: string, fields: Record<string, string> = {}) {
   return { success: false, data: null, error: { code, message, fields }, meta: null }
+}
+
+/** 投稿が1件もないタイムライン */
+export const emptyPage: TimelinePage = { items: [], nextCursor: null }
+
+/** 見本の投稿。id が大きいほど新しい */
+export function makePost(id: number, overrides: Partial<Post> = {}): Post {
+  return {
+    id,
+    author: { id: jiro.id, handle: jiro.handle, displayName: jiro.displayName, iconUrl: null },
+    body: `投稿${id}`,
+    imageUrl: null,
+    likeCount: 0,
+    commentCount: 0,
+    likedByMe: false,
+    mine: false,
+    createdAt: '2026-12-24T00:00:00Z',
+    editedAt: null,
+    ...overrides,
+  }
+}
+
+/** 太郎（ログインしている人）の投稿 */
+export function myPost(id: number, overrides: Partial<Post> = {}): Post {
+  return makePost(id, {
+    author: { id: taro.id, handle: taro.handle, displayName: taro.displayName, iconUrl: null },
+    mine: true,
+    ...overrides,
+  })
 }

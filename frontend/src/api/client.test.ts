@@ -1,7 +1,8 @@
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { fetchMe, login, logout } from '../features/auth/authApi'
-import { authResponse, fail, ok, jiro, taro } from '../test/fixtures'
+import { deletePost, fetchTimeline, updatePost } from '../features/posts/postApi'
+import { authResponse, fail, makePost, ok, jiro, taro } from '../test/fixtures'
 import { server } from '../test/server'
 import {
   ApiError,
@@ -226,6 +227,44 @@ describe('返事の確かめ方', () => {
       ),
     )
     await expect(logout()).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('削除（DELETE・204）も、期限切れなら出し直して1回だけやり直す', async () => {
+    setAccessToken('old', taro.id)
+    let deletes = 0
+    server.use(
+      http.delete('/api/posts/7', ({ request }) => {
+        deletes += 1
+        return request.headers.get('Authorization') === 'Bearer new'
+          ? new HttpResponse(null, { status: 204 })
+          : HttpResponse.json(TOKEN_INVALID, { status: 401 })
+      }),
+      http.post('/api/auth/refresh', () => HttpResponse.json(ok(authResponse('new')))),
+    )
+
+    await expect(deletePost(7)).resolves.toBeUndefined()
+    expect(deletes).toBe(2)
+  })
+
+  it('編集（PUT）は本文を JSON で送り、返事の投稿の形を確かめる', async () => {
+    setAccessToken('access-1', taro.id)
+    let sent: unknown
+    server.use(
+      http.put('/api/posts/7', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(ok(makePost(7, { body: '直した' })))
+      }),
+    )
+
+    await expect(updatePost(7, '直した')).resolves.toMatchObject({ id: 7, body: '直した' })
+    expect(sent).toEqual({ body: '直した' })
+  })
+
+  it('204 なのに中身が要る依頼は、形の違う返事として扱う', async () => {
+    setAccessToken('access-1', taro.id)
+    server.use(http.get('/api/timeline', () => new HttpResponse(null, { status: 204 })))
+
+    await expect(fetchTimeline('all', null)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
   })
 
   it('通信の失敗とサーバーの不具合（500 など・形の違う返事）を見分ける', () => {

@@ -1,49 +1,112 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { fetchMe } from '../auth/authApi'
-import { useAuth } from '../auth/useAuth'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
+import { isComposeRequest } from '../../components/composeRequest'
+import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
+import { Composer, type ComposerHandle } from '../posts/Composer'
+import { createPost, type TimelineTab } from '../posts/postApi'
+import { loadTab, saveTab } from '../timeline/tabStorage'
+import { TimelineFeed } from '../timeline/TimelineFeed'
+import { prependPost, timelineKey, timelineQueryOptions } from '../timeline/timelineQuery'
+import { PULL_THRESHOLD, usePullToRefresh } from '../timeline/usePullToRefresh'
+
+const TABS: readonly { key: TimelineTab; label: string }[] = [
+  { key: 'all', label: 'すべて' },
+  { key: 'following', label: 'フォロー中' },
+]
 
 /**
- * ログイン成功の仮の画面（タイムライン S-03 は、あとの回でここに作る）。
- * 表示名は GET /api/auth/me で読む。アクセストークンが切れていたら、裏で出し直してから読む。
+ * S-03 タイムライン画面（ホーム。機能定義書 02・03、画面設計 3.4）。
+ * - 上：「ホーム」とタブ
+ * - 投稿の入力欄、投稿の一覧
  */
 export function HomePage() {
   useDocumentTitle('ホーム')
-  const { state, signOut } = useAuth()
-  const [signingOut, setSigningOut] = useState(false)
-  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
-  const user = me.data ?? (state.status === 'authenticated' ? state.user : null)
+  const queryClient = useQueryClient()
+  const showToast = useToast()
+  const location = useLocation()
+  const composerRef = useRef<ComposerHandle>(null)
+  const [tab, setTab] = useState<TimelineTab>(loadTab)
+  const query = useInfiniteQuery(timelineQueryOptions(tab))
 
-  const handleSignOut = () => {
-    setSigningOut(true)
-    void signOut().then((done) => {
-      // 失敗したときだけ、ボタンを押せる状態に戻す（成功したら、この画面は閉じる）
-      if (!done) {
-        setSigningOut(false)
-      }
-    })
+  // 最新の20件を読み直す（タブの押し直し・引っぱる。R-207）
+  const reload = useCallback(() => {
+    window.scrollTo(0, 0)
+    void queryClient.resetQueries({ queryKey: timelineKey(tab), exact: true })
+  }, [queryClient, tab])
+
+  const pulled = usePullToRefresh(reload)
+
+  const selectTab = (next: TimelineTab) => {
+    saveTab(next)
+    if (next === tab) {
+      reload()
+      return
+    }
+    setTab(next)
+    window.scrollTo(0, 0)
+  }
+
+  // 左のメニューの「投稿する」から来たら、入力欄へ移る（R-301）
+  const composeRequest = isComposeRequest(location.state) ? location.state.compose : null
+  useEffect(() => {
+    if (composeRequest !== null) {
+      window.scrollTo(0, 0)
+      composerRef.current?.focus()
+    }
+  }, [composeRequest])
+
+  const submitPost = async (body: string) => {
+    const post = await createPost(body)
+    prependPost(queryClient, post)
+    showToast('投稿しました')
   }
 
   return (
-    <main className="mx-auto max-w-[600px] px-6 pt-16 pb-20 text-center">
-      <h1 className="m-0 text-[28px] font-bold">ログイン成功</h1>
-      {user && (
-        <p className="mt-3 mb-0">
-          <span className="font-bold">{user.displayName}</span>
-          <span className="ml-1 text-muted">@{user.handle}</span>
-          <span> さん、ようこそ</span>
+    <>
+      <header className="sticky top-0 z-10 flex flex-wrap items-center border-b border-line bg-white/90 px-4 pt-2 backdrop-blur-md">
+        <h1 className="m-0 mb-2 text-xl font-extrabold">ホーム</h1>
+        <div role="tablist" aria-label="タイムラインの種類" className="-mx-4 flex basis-full">
+          {TABS.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={key === tab}
+              className={`relative flex-1 cursor-pointer border-none bg-transparent px-2 py-3.5 text-center hover:bg-hover ${
+                key === tab
+                  ? 'font-extrabold text-ink after:absolute after:bottom-0 after:left-1/2 after:h-1 after:w-14 after:-translate-x-1/2 after:rounded-sm after:bg-primary'
+                  : 'font-semibold text-muted'
+              }`}
+              onClick={() => selectTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+      {pulled > 0 && (
+        <p
+          className="m-0 flex items-end justify-center overflow-hidden text-sm text-muted"
+          style={{ height: pulled }}
+        >
+          {pulled >= PULL_THRESHOLD
+            ? '離すと最新を読み込みます'
+            : '下に引っぱると最新を読み込みます'}
         </p>
       )}
-      <p className="mt-2 mb-0 text-sm text-muted">タイムラインは、これから作ります。</p>
-      <button
-        type="button"
-        className="mt-8 inline-flex min-h-9 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-white px-4 font-bold hover:bg-hover disabled:cursor-default disabled:opacity-50"
-        onClick={handleSignOut}
-        disabled={signingOut}
-      >
-        {signingOut ? 'ログアウトしています…' : 'ログアウト'}
-      </button>
-    </main>
+      <div className="border-b border-line">
+        <Composer
+          ref={composerRef}
+          placeholder="いまどうしてる？"
+          submitLabel="投稿する"
+          failText="投稿できませんでした。もう一度お試しください"
+          showAvatar
+          onSubmit={submitPost}
+        />
+      </div>
+      <TimelineFeed tab={tab} query={query} />
+    </>
   )
 }

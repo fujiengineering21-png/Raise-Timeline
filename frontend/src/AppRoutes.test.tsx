@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { authResponse, fail, jiro, ok, taro } from './test/fixtures'
+import { authResponse, emptyPage, fail, jiro, ok } from './test/fixtures'
 import { refreshSucceeds } from './test/handlers'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
@@ -23,7 +23,7 @@ describe('住所の案内', () => {
     server.use(refreshSucceeds)
     renderApp('/')
 
-    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ホーム' })).toBeInTheDocument()
     expect(screen.getByText('太郎')).toBeInTheDocument()
   })
 
@@ -31,7 +31,7 @@ describe('住所の案内', () => {
     server.use(refreshSucceeds)
     renderApp('/signup')
 
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
     expect(location()).toHaveTextContent(/^\/$/)
   })
 
@@ -75,9 +75,9 @@ describe('住所の案内', () => {
           ok(refreshes === 1 ? authResponse('access-taro') : authResponse('access-jiro', jiro)),
         )
       }),
-      http.get('/api/auth/me', ({ request }) =>
+      http.get('/api/timeline', ({ request }) =>
         request.headers.get('Authorization') === 'Bearer access-jiro'
-          ? HttpResponse.json(ok(jiro))
+          ? HttpResponse.json(ok(emptyPage))
           : HttpResponse.json(fail('TOKEN_INVALID', '期限切れ'), { status: 401 }),
       ),
     )
@@ -102,7 +102,7 @@ describe('住所の案内', () => {
           ? HttpResponse.json(ok(authResponse('access-1')))
           : HttpResponse.json(fail('REFRESH_INVALID', '期限切れ'), { status: 401 })
       }),
-      http.get('/api/auth/me', () =>
+      http.get('/api/timeline', () =>
         HttpResponse.json(fail('TOKEN_INVALID', '期限切れ'), { status: 401 }),
       ),
     )
@@ -127,7 +127,7 @@ describe('ログアウト', () => {
     )
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
 
     await user.click(screen.getByRole('button', { name: 'ログアウト' }))
 
@@ -139,19 +139,19 @@ describe('ログアウト', () => {
   it('ログアウトが届かなければ、ログインのまま知らせて、もう一度押せるようにする', async () => {
     server.use(
       refreshSucceeds,
-      http.get('/api/auth/me', () => HttpResponse.json(ok(taro))),
+      http.get('/api/timeline', () => HttpResponse.json(ok(emptyPage))),
       http.post('/api/auth/logout', () => HttpResponse.error()),
     )
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
 
     await user.click(screen.getByRole('button', { name: 'ログアウト' }))
 
     expect(
       await screen.findByText('ログアウトできませんでした。時間をおいてもう一度お試しください'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ホーム' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'ログアウト' })).toBeEnabled())
     expect(location()).toHaveTextContent(/^\/$/)
   })
@@ -168,11 +168,11 @@ describe('ログアウト', () => {
         }
         return HttpResponse.json(ok(authResponse(`access-${refreshes}`)))
       }),
-      // 1回目の /me は期限切れにして、裏の出し直しを起こす
-      http.get('/api/auth/me', ({ request }) =>
+      // 1回目のタイムラインは期限切れにして、裏の出し直しを起こす
+      http.get('/api/timeline', ({ request }) =>
         request.headers.get('Authorization') === 'Bearer access-1'
           ? HttpResponse.json(fail('TOKEN_INVALID', '期限切れ'), { status: 401 })
-          : HttpResponse.json(ok(taro)),
+          : HttpResponse.json(ok(emptyPage)),
       ),
       http.post('/api/auth/logout', () => {
         order.push('logout')
@@ -181,7 +181,7 @@ describe('ログアウト', () => {
     )
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
     await waitFor(() => expect(refreshes).toBe(2))
 
     await user.click(screen.getByRole('button', { name: 'ログアウト' }))

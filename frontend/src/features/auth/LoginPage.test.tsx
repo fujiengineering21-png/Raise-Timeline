@@ -26,7 +26,7 @@ describe('S-02 ログイン画面', () => {
 
     await submit(user)
 
-    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ホーム' })).toBeInTheDocument()
     expect(screen.getByText('太郎')).toBeInTheDocument()
   })
 
@@ -43,7 +43,7 @@ describe('S-02 ログイン画面', () => {
     await user.type(screen.getByLabelText('パスワード'), 'password1 ')
     await user.click(screen.getByRole('button', { name: 'ログイン' }))
 
-    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ホーム' })).toBeInTheDocument()
     expect(sent).toEqual({ email: 'taro@example.com', password: 'password1 ' })
   })
 
@@ -52,7 +52,7 @@ describe('S-02 ログイン画面', () => {
 
     await submit(user)
 
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
   })
 
@@ -93,7 +93,7 @@ describe('S-02 ログイン画面', () => {
 
     await submit(user)
 
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
   })
 
