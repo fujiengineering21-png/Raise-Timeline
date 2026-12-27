@@ -6,9 +6,11 @@ import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { Composer, type ComposerHandle } from '../posts/Composer'
 import { createPost, type TimelineTab } from '../posts/postApi'
+import { NewPostsNotice } from '../timeline/NewPostsNotice'
 import { loadTab, saveTab } from '../timeline/tabStorage'
 import { TimelineFeed } from '../timeline/TimelineFeed'
 import { prependPost, timelineKey, timelineQueryOptions } from '../timeline/timelineQuery'
+import { useNewPostsCheck } from '../timeline/useNewPostsCheck'
 import { PULL_THRESHOLD, usePullToRefresh } from '../timeline/usePullToRefresh'
 
 const TABS: readonly { key: TimelineTab; label: string }[] = [
@@ -18,7 +20,7 @@ const TABS: readonly { key: TimelineTab; label: string }[] = [
 
 /**
  * S-03 タイムライン画面（ホーム。機能定義書 02・03、画面設計 3.4）。
- * - 上：「ホーム」とタブ
+ * - 上：「ホーム」とタブ。新しい投稿のお知らせも、ここに出す（スクロールしても見える）
  * - 投稿の入力欄、投稿の一覧
  */
 export function HomePage() {
@@ -29,12 +31,15 @@ export function HomePage() {
   const composerRef = useRef<ComposerHandle>(null)
   const [tab, setTab] = useState<TimelineTab>(loadTab)
   const query = useInfiniteQuery(timelineQueryOptions(tab))
+  const since = query.data?.pages[0]?.sinceId ?? null
+  const { hasNew, dismiss } = useNewPostsCheck(tab, since)
 
-  // 最新の20件を読み直す（タブの押し直し・引っぱる。R-207）
+  // 最新の20件を読み直す（タブの押し直し・お知らせ・引っぱる。R-207）
   const reload = useCallback(() => {
+    dismiss()
     window.scrollTo(0, 0)
     void queryClient.resetQueries({ queryKey: timelineKey(tab), exact: true })
-  }, [queryClient, tab])
+  }, [dismiss, queryClient, tab])
 
   const pulled = usePullToRefresh(reload)
 
@@ -85,6 +90,7 @@ export function HomePage() {
             </button>
           ))}
         </div>
+        <NewPostsNotice visible={hasNew} onClick={reload} />
       </header>
       {pulled > 0 && (
         <p
