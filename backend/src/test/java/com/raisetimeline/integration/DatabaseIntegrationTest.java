@@ -33,7 +33,8 @@ abstract class DatabaseIntegrationTest {
                 .isEqualTo(TEST_SCHEMA);
         // 設定を間違えても開発用の表が消えないように、スキーマ名まで書く
         jdbc.execute(
-                "TRUNCATE raise_timeline_test.refresh_tokens, raise_timeline_test.users"
+                "TRUNCATE raise_timeline_test.posts, raise_timeline_test.refresh_tokens,"
+                        + " raise_timeline_test.users"
                         + " RESTART IDENTITY");
     }
 }

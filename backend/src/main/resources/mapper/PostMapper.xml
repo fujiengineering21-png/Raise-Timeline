@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- posts の表の SQL。値は必ず #{}（後から値を入れる形）で入れる。${}（文字をそのまま埋め込む形）は使わない（N-16） -->
+<mapper namespace="com.raisetimeline.post.PostMapper">
+
+    <!-- 1行を PostRow（record）に移す。constructor の順番は PostRow の項目の順番と同じにする -->
+    <resultMap id="postRowMap" type="com.raisetimeline.post.PostRow">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="author_handle" javaType="String"/>
+            <arg column="author_display_name" javaType="String"/>
+            <arg column="author_icon_key" javaType="String"/>
+            <arg column="body" javaType="String"/>
+            <arg column="image_key" javaType="String"/>
+            <arg column="like_count" javaType="_int"/>
+            <arg column="comment_count" javaType="_int"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="edited_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="postColumns">
+        p.id, p.user_id, u.handle AS author_handle, u.display_name AS author_display_name,
+        u.icon_key AS author_icon_key, p.body, p.image_key, p.like_count, p.comment_count,
+        p.created_at, p.edited_at
+    </sql>
+
+    <!--
+      新しい順（ID の大きい順）に読む。続きは「cursor より小さい ID」で読む（カーソル方式。R-205）。
+      途中で新しい投稿が増えても、cursor より小さいものだけを見るので、同じ投稿が2回出ない。
+      「すべて」は主キーの索引、「フォロー中」は (user_id, id DESC) の索引を使う。
+      cursor がないときに条件ごと外すのは、「cursor IS NULL OR …」より速い計画を使わせるため
+    -->
+    <select id="findTimeline" resultMap="postRowMap">
+        SELECT <include refid="postColumns"/>
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        <where>
+            <if test="ownOnly">p.user_id = #{viewerId}</if>
+            <if test="cursor != null">AND p.id &lt; #{cursor}</if>
+        </where>
+        ORDER BY p.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <!-- お知らせ用。EXISTS は1件見つかった所で止まるので、投稿が多くても数えるより軽い -->
+    <select id="existsNewer" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM posts WHERE id &gt; #{since} AND user_id &lt;&gt; #{excludeUserId}
+        )
+    </select>
+
+    <!-- 足して、できた ID を返す（RETURNING）。書き込むので flushCache を付ける -->
+    <select id="insert" resultType="_long" flushCache="true" useCache="false">
+        INSERT INTO posts (user_id, body) VALUES (#{userId}, #{body}) RETURNING id
+    </select>
+
+    <select id="findById" resultMap="postRowMap">
+        SELECT <include refid="postColumns"/>
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        WHERE p.id = #{id}
+    </select>
+
+    <select id="findOwnerId" resultType="java.lang.Long">
+        SELECT user_id FROM posts WHERE id = #{id}
+    </select>
+
+    <!-- 本人の行だけを直す（user_id も条件に入れる。N-18）。並び順は ID なので、変わらない（R-308） -->
+    <update id="updateBody">
+        UPDATE posts SET body = #{body}, edited_at = #{now}, updated_at = #{now}
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <!-- 本人の行だけを消す。いいね・コメントは、それぞれの表の ON DELETE CASCADE で一緒に消える -->
+    <delete id="delete">
+        DELETE FROM posts WHERE id = #{id} AND user_id = #{userId}
+    </delete>
+</mapper>
