@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router'
+import { AppLayout } from './components/AppLayout'
 import { LoginPage } from './features/auth/LoginPage'
 import { GuestOnly, RequireAuth } from './features/auth/RouteGuards'
 import { SignupPage } from './features/auth/SignupPage'
@@ -28,7 +29,9 @@ export function AppRoutes() {
         path="/"
         element={
           <RequireAuth>
-            <HomePage />
+            <AppLayout>
+              <HomePage />
+            </AppLayout>
           </RequireAuth>
         }
       />

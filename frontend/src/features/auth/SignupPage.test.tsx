@@ -21,7 +21,7 @@ async function fillAll(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('S-01 新規登録画面', () => {
-  it('登録すると、お知らせを出して「ログイン成功」の画面へ移る', async () => {
+  it('登録すると、お知らせを出してホーム（タイムライン）へ移る', async () => {
     let sent: unknown
     server.use(
       http.post('/api/auth/signup', async ({ request }) => {
@@ -35,7 +35,7 @@ describe('S-01 新規登録画面', () => {
     await fillAll(user)
     await user.click(screen.getByRole('button', { name: '登録する' }))
 
-    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ホーム' })).toBeInTheDocument()
     expect(screen.getByText('登録しました。ようこそ！')).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
     expect(sent).toEqual({
@@ -62,7 +62,7 @@ describe('S-01 新規登録画面', () => {
     await user.type(screen.getByLabelText(/^表示名/), '\u00a0太郎\u3000')
     await user.click(screen.getByRole('button', { name: '登録する' }))
 
-    expect(await screen.findByRole('heading', { name: 'ログイン成功' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'ホーム' })).toBeInTheDocument()
     expect(sent).toEqual({
       email: 'taro@example.com',
       password: ' password1\u00a0',
@@ -148,7 +148,7 @@ describe('S-01 新規登録画面', () => {
     await user.click(screen.getByRole('button', { name: '登録する' }))
 
     expect(screen.getByRole('button', { name: '登録しています…' })).toBeDisabled()
-    await screen.findByRole('heading', { name: 'ログイン成功' })
+    await screen.findByRole('heading', { name: 'ホーム' })
   })
 
   it('サーバーの不具合（500）は、サーバーの文ではなく決まった文をお知らせに出す', async () => {

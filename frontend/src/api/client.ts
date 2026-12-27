@@ -51,6 +51,11 @@ export function setAccessToken(token: string | null, userId: number | null = nul
   currentUserId = token === null ? null : userId
 }
 
+/** 今ログインしている人の ID（アクセストークンの持ち主）。ログインしていなければ null */
+export function getCurrentUserId(): number | null {
+  return currentUserId
+}
+
 /** 出し直しもできず、ログインが切れたときに呼ぶ関数（AuthProvider が登録する） */
 let sessionExpiredHandler: (() => void) | null = null
 
@@ -71,7 +76,7 @@ export function setAccountSwitchedHandler(handler: ((user: User) => void) | null
 // ---- 通信 ----
 
 interface RequestOptions {
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   body?: unknown
   /** アクセストークンを付けるか。付けた依頼が期限切れで断られたら、出し直してやり直す */
   auth?: boolean
@@ -117,8 +122,18 @@ async function send(path: string, options: RequestOptions): Promise<RawResponse>
   }
 }
 
-/** 共通の包みをはずし、data が schema の形かを確かめる */
+/**
+ * 共通の包みをはずし、data が schema の形かを確かめる。
+ * 中身のない成功（204。削除など）は、包みがないので、schema に undefined を渡して確かめる
+ */
 function unwrap<T>({ status, body }: RawResponse, schema: z.ZodType<T>): T {
+  if (status === 204) {
+    const empty = schema.safeParse(undefined)
+    if (!empty.success) {
+      throw new ApiError('INVALID_RESPONSE', INVALID_RESPONSE_MESSAGE, status)
+    }
+    return empty.data
+  }
   const envelope = envelopeSchema.safeParse(body)
   if (!envelope.success) {
     throw new ConnectionError()
@@ -187,9 +202,7 @@ export async function request<T>(
 /** 中身の返事がない（204）POST。失敗の返事なら ApiError にする */
 export async function postNoContent(path: string): Promise<void> {
   const response = await send(path, { method: 'POST' })
-  if (response.status !== 204) {
-    unwrap(response, z.unknown())
-  }
+  unwrap(response, z.unknown())
 }
 
 // ---- 出し直し（いくつ同時に頼まれても、サーバーへは1回だけ） ----
