@@ -4,8 +4,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { nextLoadStamp } from '../posts/loadStamp'
-import { fetchPost, type Post } from '../posts/postApi'
+import { fetchPost, type LikeResult, type Post } from '../posts/postApi'
 import { fetchComments, type Comment, type CommentPage } from './commentApi'
 
 export type CommentFeed = InfiniteData<CommentPage>
@@ -29,24 +28,9 @@ const FRESH_ON_OPEN = {
   refetchOnReconnect: false,
 } as const
 
-/**
- * 詳細の画面で覚える投稿。サーバーから読んだ回の番号（loadStamp）つき。
- * いいねのボタンが、読み直したときに（値が前と同じでも）そろえ直すために使う
- */
-export interface LoadedPost extends Post {
-  loadedAt: number
-}
-
 /** 投稿1件（S-04） */
 export function postQueryOptions(id: number) {
-  return queryOptions({
-    queryKey: postKey(id),
-    queryFn: async (): Promise<LoadedPost> => ({
-      ...(await fetchPost(id)),
-      loadedAt: nextLoadStamp(),
-    }),
-    ...FRESH_ON_OPEN,
-  })
+  return queryOptions({ queryKey: postKey(id), queryFn: () => fetchPost(id), ...FRESH_ON_OPEN })
 }
 
 /** コメントの一覧。古い順に20件ずつ（R-504） */
@@ -79,16 +63,40 @@ export function feedComments(feed: CommentFeed | undefined): Comment[] {
 
 /** 投稿のコメントの数を、サーバーが返した値にする（R-506・R-508） */
 export function setCommentCount(client: QueryClient, postId: number, count: number): void {
-  client.setQueryData<LoadedPost>(postKey(postId), (post) =>
+  client.setQueryData<Post>(postKey(postId), (post) =>
     post ? { ...post, commentCount: count } : post,
   )
 }
 
-/** 投稿を入れ替える（編集したとき）。読んだ回の番号は変えない（読み直してはいないため） */
+/** 投稿を入れ替える（編集したとき） */
 export function setPost(client: QueryClient, post: Post): void {
-  client.setQueryData<LoadedPost>(postKey(post.id), (old) =>
-    old ? { ...post, loadedAt: old.loadedAt } : old,
+  client.setQueryData<Post>(postKey(post.id), post)
+}
+
+/**
+ * いいねの返事（サーバーの値）を、詳細の投稿に入れる（R-405）。
+ * 読み直しの途中なら、止めてから入れ、もう一度読む。止めないと、あとから届く
+ * 読み直しの返事（いいねの前の値かもしれない）で戻ってしまう（2026-12-29 の再レビュー M1）
+ */
+export async function setDetailLike(
+  client: QueryClient,
+  postId: number,
+  like: LikeResult,
+): Promise<void> {
+  const key = postKey(postId)
+  const query = client.getQueryCache().find({ queryKey: key, exact: true })
+  if (!query) {
+    return
+  }
+  const reading = query.state.fetchStatus === 'fetching'
+  await client.cancelQueries({ queryKey: key, exact: true })
+  client.setQueryData<Post>(key, (post) =>
+    post ? { ...post, likedByMe: like.liked, likeCount: like.likeCount } : post,
   )
+  if (reading) {
+    // 止めた読み直しの分（コメントの数など）を、読み直す
+    void client.refetchQueries({ queryKey: key, exact: true })
+  }
 }
 
 /**

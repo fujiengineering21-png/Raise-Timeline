@@ -1,6 +1,6 @@
 import { useQueryClient, type UseInfiniteQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, isConnectionOrServerFailure } from '../../api/client'
+import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
 import { BUTTON_OUTLINE } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ListMessage, Skeletons } from '../../components/ListStates'
@@ -51,9 +51,6 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
   const [deleting, setDeleting] = useState<Post | null>(null)
   const { data, isPending, isError, hasNextPage, isFetchingNextPage, isFetchNextPageError } = query
   const posts = feedPosts(data)
-  // 最初の20件を読み直す（読み直し・人の切り替え）と変わる。続きを読んだだけでは変わらない
-  // （続きは新しいカードとして出るので、そろえ直す必要がない）
-  const likeSyncKey = data?.pages[0]?.loadedAt
 
   const loadMore = () => {
     if (hasNextPage && !isFetchingNextPage) {
@@ -63,16 +60,26 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
 
   const confirmDelete = (post: Post) => {
     setDeleting(null)
+    // 途中で別の人に替わっていたら、次の人に知らせない（2026-12-29 の再レビュー L1）。
+    // 消えた投稿は、だれの一覧からも外してよいので、外すのは続ける
+    const sameUser = () => post.author.id === getCurrentUserId()
     deletePost(post.id).then(
       () => {
         void removePost(queryClient, post.id)
-        showToast('投稿を削除しました')
+        if (sameUser()) {
+          showToast('投稿を削除しました')
+        }
       },
       (error: unknown) => {
         // もうない投稿は、サーバーの文を出して、一覧から外す（03 の6章）
         if (error instanceof ApiError && error.status === 404) {
           void removePost(queryClient, post.id)
-          showToast(error.message)
+          if (sameUser()) {
+            showToast(error.message)
+          }
+          return
+        }
+        if (!sameUser()) {
           return
         }
         showToast(
@@ -97,13 +104,7 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
         <EmptyMessage tab={tab} />
       ) : (
         posts.map((post) => (
-          <PostCard
-            key={post.id}
-            post={post}
-            likeSyncKey={likeSyncKey}
-            onEdit={setEditing}
-            onDelete={setDeleting}
-          />
+          <PostCard key={post.id} post={post} onEdit={setEditing} onDelete={setDeleting} />
         ))
       )}
       {isFetchingNextPage && <Spinner />}

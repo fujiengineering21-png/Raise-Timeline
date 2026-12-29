@@ -10,18 +10,12 @@ import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { Composer, type ComposerHandle } from '../posts/Composer'
 import { EditPostModal } from '../posts/EditPostModal'
-import { deletePost } from '../posts/postApi'
+import { deletePost, type Post } from '../posts/postApi'
 import { PostCard } from '../posts/PostCard'
 import { removePost } from '../timeline/timelineQuery'
 import { createComment } from './commentApi'
 import { CommentList } from './CommentList'
-import {
-  appendComment,
-  postQueryOptions,
-  setCommentCount,
-  setPost,
-  type LoadedPost,
-} from './postDetailQuery'
+import { appendComment, postQueryOptions, setCommentCount, setPost } from './postDetailQuery'
 
 /** ない投稿を開いたときの文（03 の6章・モック） */
 export const POST_NOT_FOUND = 'この投稿は見つかりません。削除された可能性があります'
@@ -71,7 +65,7 @@ function NotFoundView() {
 }
 
 interface DetailProps {
-  post: LoadedPost
+  post: Post
 }
 
 /** 投稿・コメントの入力欄・コメントの一覧（画面設計 3.5） */
@@ -124,6 +118,10 @@ function Detail({ post }: DetailProps) {
     deletePost(post.id).then(
       () => leave('投稿を削除しました'),
       (error: unknown) => {
+        // 途中で別の人に替わっていたら、次の人に知らせない（2026-12-29 の再レビュー L1）
+        if (post.author.id !== getCurrentUserId()) {
+          return
+        }
         if (error instanceof ApiError && error.status === 404) {
           leave(error.message)
           return
@@ -154,7 +152,6 @@ function Detail({ post }: DetailProps) {
       <PostCard
         post={post}
         detail
-        likeSyncKey={post.loadedAt}
         onCommentClick={() => composerRef.current?.focus()}
         onEdit={() => setEditing(true)}
         onDelete={() => setDeleting(true)}

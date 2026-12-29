@@ -140,19 +140,37 @@ describe('返事を待っている間に押し直したとき（R-405）', () =>
     expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('待っていた分が失敗し、最後の状態に届かないときは、確かめられた値に戻して知らせる', async () => {
+  it('待っていた分が失敗したら、最後の状態をもう一度送る。それも失敗したら、確かめられた値に戻して知らせる', async () => {
     serveTimeline([makePost(1)])
-    const like = serveFirstHeld(() => HttpResponse.error())
+    const like = serveFirstHeld(() => HttpResponse.error(), [() => HttpResponse.error()])
+    const user = await openHome()
+    await screen.findByText('投稿1')
+
+    // いいね → 取り消し → いいね。最初のいいねが失敗しても、最後の状態（いいね）を送る
+    await clickTimes(user, 3)
+    like.gate.open()
+    expect(await screen.findByText(LIKE_FAILED)).toBeInTheDocument()
+    expect(like.calls).toEqual(['POST', 'POST'])
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
+    expect(likeButton()).toHaveAccessibleName('いいね 0件')
+    await settle()
+    // 知らせるのは1回だけ
+    expect(screen.getAllByText(LIKE_FAILED)).toHaveLength(1)
+  })
+
+  it('待っていた分が失敗しても、もう一度送った最後の状態が届けば、知らせない', async () => {
+    serveTimeline([makePost(1)])
+    const like = serveFirstHeld(() => HttpResponse.error(), [liked({ liked: true, likeCount: 1 })])
     const user = await openHome()
     await screen.findByText('投稿1')
 
     await clickTimes(user, 3)
     like.gate.open()
-    expect(await screen.findByText(LIKE_FAILED)).toBeInTheDocument()
-    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
-    expect(likeButton()).toHaveAccessibleName('いいね 0件')
+    await waitFor(() => expect(like.calls).toEqual(['POST', 'POST']))
+    await waitFor(() => expect(likeButton()).toHaveAccessibleName('いいね 1件'))
     await settle()
-    expect(like.calls).toEqual(['POST'])
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText(LIKE_FAILED)).toBeNull()
   })
 
   it('待っていた分が失敗しても、最後の状態がもとの値と同じなら、知らせない', async () => {

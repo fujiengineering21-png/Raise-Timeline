@@ -92,6 +92,26 @@ describe('消している途中に、人が替わったとき', () => {
     expect(screen.queryByText('投稿を削除しました')).toBeNull()
   })
 
+  it('消せなかった（500）ときも、次の人に「削除できませんでした」を出さない（再レビュー L1）', async () => {
+    serveSwitchToJiro()
+    servePosts()
+    const remove = holdPostRequest('delete', () =>
+      HttpResponse.json(fail('INTERNAL_ERROR', '不具合'), { status: 500 }),
+    )
+    const user = userEvent.setup()
+    renderApp('/posts/1')
+    await screen.findByText('投稿1')
+
+    await chooseDelete(user)
+    await switchToJiro()
+    remove.gate.open()
+    await waitFor(() => expect(remove.answered()).toBe(true))
+    await settle()
+
+    expect(screen.queryByText('削除できませんでした。もう一度お試しください')).toBeNull()
+    expect(location()).toHaveTextContent('/posts/1')
+  })
+
   it('直している途中に投稿がなくなっても（404）、次の人を移さず、知らせない', async () => {
     serveSwitchToJiro()
     servePosts()

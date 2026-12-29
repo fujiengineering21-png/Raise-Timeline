@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { refreshSession } from '../../api/client'
 import { ACCOUNT_SWITCHED } from '../../lib/messages'
-import { authResponse, jiro, makePost, myPost, ok, taro } from '../../test/fixtures'
+import { authResponse, fail, jiro, makePost, myPost, ok, taro } from '../../test/fixtures'
 import { makeGate } from '../../test/gate'
 import { intersectAll } from '../../test/intersection'
 import { renderApp } from '../../test/renderApp'
@@ -199,6 +199,44 @@ describe('送っている途中で人が替わったとき（LOW-1）', () => {
     expect(screen.getByText('太郎の前の投稿')).toBeInTheDocument()
     expectJiroScreen()
   })
+
+  it.each([
+    ['消せた', () => new HttpResponse(null, { status: 204 }), '投稿を削除しました'],
+    [
+      '消せなかった（500）',
+      () => HttpResponse.json(fail('INTERNAL_ERROR', '不具合'), { status: 500 }),
+      '削除できませんでした。もう一度お試しください',
+    ],
+  ])(
+    '削除（%s）：前の人へのお知らせを、次の人に出さない（再レビュー L1）',
+    async (_name, answer, message) => {
+      serveSwitchToJiro()
+      serveTaroReloadHeld()
+      const gate = makeGate()
+      let answered = false
+      server.use(
+        http.delete('/api/posts/1', async () => {
+          await gate.wait
+          answered = true
+          return answer()
+        }),
+      )
+      const user = await openAsTaro()
+
+      await user.click(
+        within(screen.getByRole('article')).getByRole('button', { name: 'メニュー' }),
+      )
+      await user.click(screen.getByRole('menuitem', { name: '削除' }))
+      await user.click(screen.getByRole('button', { name: '削除する' }))
+      await switchToJiro()
+      gate.open()
+      await waitFor(() => expect(answered).toBe(true))
+      await settle()
+
+      expect(screen.queryByText(message)).toBeNull()
+      expect(screen.getByText('次郎が見る一覧')).toBeInTheDocument()
+    },
+  )
 })
 
 // ---- タブが替わる ----

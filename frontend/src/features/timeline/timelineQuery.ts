@@ -1,7 +1,12 @@
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { getCurrentUserId } from '../../api/client'
-import { nextLoadStamp } from '../posts/loadStamp'
-import { fetchTimeline, type Post, type TimelinePage, type TimelineTab } from '../posts/postApi'
+import {
+  fetchTimeline,
+  type LikeResult,
+  type Post,
+  type TimelinePage,
+  type TimelineTab,
+} from '../posts/postApi'
 
 /** 一覧の1回分。最初の回だけ、読んだときのいちばん上の ID を覚える（お知らせの since） */
 export interface FeedPage extends TimelinePage {
@@ -10,8 +15,6 @@ export interface FeedPage extends TimelinePage {
    * 自分の投稿を上に足しても変えない（足した投稿の ID で聞くと、その間のほかの人の投稿を見落とすため）
    */
   sinceId: number | null
-  /** サーバーから読んだ回の番号（loadStamp）。一覧を書き換えただけでは変わらない */
-  loadedAt: number
 }
 
 export type Feed = InfiniteData<FeedPage>
@@ -23,7 +26,7 @@ export function timelineKey(tab: TimelineTab) {
 /** 最初の20件を読む。読んだときのいちばん上の ID を覚える（0件なら 0） */
 export async function fetchFirstPage(tab: TimelineTab): Promise<FeedPage> {
   const page = await fetchTimeline(tab, null)
-  return { ...page, sinceId: page.items[0]?.id ?? 0, loadedAt: nextLoadStamp() }
+  return { ...page, sinceId: page.items[0]?.id ?? 0 }
 }
 
 /**
@@ -37,7 +40,7 @@ export function timelineQueryOptions(tab: TimelineTab) {
     queryFn: async ({ pageParam }): Promise<FeedPage> =>
       pageParam === null
         ? fetchFirstPage(tab)
-        : { ...(await fetchTimeline(tab, pageParam)), sinceId: null, loadedAt: nextLoadStamp() },
+        : { ...(await fetchTimeline(tab, pageParam)), sinceId: null },
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     staleTime: Infinity,
@@ -135,6 +138,32 @@ export async function replacePost(client: QueryClient, post: Post): Promise<bool
     mapItems(feed, (items) => items.map((item) => (item.id === post.id ? post : item))),
   )
   return true
+}
+
+/** 覚えている一覧の中から、投稿を探す。なければ undefined */
+export function findFeedPost(client: QueryClient, id: number): Post | undefined {
+  for (const [, feed] of client.getQueriesData<Feed>(ALL_FEEDS)) {
+    const post = feed?.pages.flatMap((page) => page.items).find((item) => item.id === id)
+    if (post) {
+      return post
+    }
+  }
+  return undefined
+}
+
+/**
+ * いいねの返事（サーバーの値）を、一覧の投稿に入れる（R-405）。
+ * 読み直しの途中なら、読み直しをやり直す（先に出た読み直しの返事は、いいねの前の値かもしれないため。
+ * 2026-12-29 の再レビュー M1）
+ */
+export function setFeedLike(client: QueryClient, id: number, like: LikeResult): Promise<void> {
+  return changeFeeds(client, (feed) =>
+    mapItems(feed, (items) =>
+      items.map((item) =>
+        item.id === id ? { ...item, likedByMe: like.liked, likeCount: like.likeCount } : item,
+      ),
+    ),
+  )
 }
 
 /** 一覧から投稿を外す（R-310。404 のときも外す） */

@@ -15,8 +15,6 @@ interface PostCardProps {
   onDelete: (post: Post) => void
   /** 投稿詳細（S-04）で大きく出す。本文を大きくし、日時をすべて本文の下に出す */
   detail?: boolean
-  /** 投稿を読んだ回の番号。いいねのボタンが、読み直したときにそろえ直すために使う */
-  likeSyncKey?: number
   /**
    * 吹き出しを押したとき。渡すと、詳細へ移らずにこれを呼ぶ（詳細の画面で、入力欄へ移す）。
    * 渡さなければ、詳細のコメントの入力欄へのリンクとして移る
@@ -40,7 +38,6 @@ export function PostCard({
   onEdit,
   onDelete,
   detail = false,
-  likeSyncKey,
   onCommentClick,
 }: PostCardProps) {
   const navigate = useNavigate()
@@ -122,7 +119,7 @@ export function PostCard({
             <Icon name="comment" />
             <span aria-hidden="true">{formatCount(post.commentCount)}</span>
           </Link>
-          <LikeButton post={post} syncKey={likeSyncKey} />
+          <LikeButton post={post} />
         </div>
       </div>
     </article>
