@@ -452,4 +452,35 @@ class PostIntegrationTest extends DatabaseIntegrationTest {
                                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isNotFound());
     }
+
+    // ---- 投稿1件（F-12・S-04） ----
+
+    @Test
+    @DisplayName("R-311：投稿1件を読める。他の人の投稿は mine が false")
+    void getReturnsOnePost() throws Exception {
+        String taro = signup("taro");
+        String jiro = signup("jiro");
+        long id = createPost(taro);
+
+        mockMvc.perform(get("/api/posts/" + id).header(HttpHeaders.AUTHORIZATION, "Bearer " + taro))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.body").value("こんにちは"))
+                .andExpect(jsonPath("$.data.author.handle").value("taro"))
+                .andExpect(jsonPath("$.data.likedByMe").value(false))
+                .andExpect(jsonPath("$.data.mine").value(true));
+        mockMvc.perform(get("/api/posts/" + id).header(HttpHeaders.AUTHORIZATION, "Bearer " + jiro))
+                .andExpect(jsonPath("$.data.mine").value(false));
+    }
+
+    @Test
+    @DisplayName("ない投稿の1件は 404「この投稿は見つかりません。削除された可能性があります」")
+    void getMissingPostIs404() throws Exception {
+        String token = signup("taro");
+
+        mockMvc.perform(get("/api/posts/999").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.message").value("この投稿は見つかりません。削除された可能性があります"));
+    }
 }

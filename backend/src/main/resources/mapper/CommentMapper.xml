@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  コメントの SQL。値は必ず #{} で入れる（N-16）。
+  書いた人の名前は、1件ずつ読まずに users を JOIN して一緒に読む（N+1 問題を起こさない。DB設計 4.5）
+-->
+<mapper namespace="com.raisetimeline.comment.CommentMapper">
+
+    <!-- 1行を CommentRow（record）に移す。constructor の順番は CommentRow の項目の順番と同じにする -->
+    <resultMap id="commentRowMap" type="com.raisetimeline.comment.CommentRow">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="post_id" javaType="_long"/>
+            <arg column="user_id" javaType="_long"/>
+            <arg column="author_handle" javaType="String"/>
+            <arg column="author_display_name" javaType="String"/>
+            <arg column="author_icon_key" javaType="String"/>
+            <arg column="body" javaType="String"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="commentColumns">
+        c.id, c.post_id, c.user_id, u.handle AS author_handle,
+        u.display_name AS author_display_name, u.icon_key AS author_icon_key, c.body, c.created_at
+    </sql>
+
+    <!--
+      古い順（ID の小さい順）に読む。続きは「cursor より大きい ID」で読む（R-504）。
+      索引 (post_id, id) を使う。cursor がないときに条件ごと外すのは、タイムラインと同じ理由
+    -->
+    <select id="findByPost" resultMap="commentRowMap">
+        SELECT <include refid="commentColumns"/>
+        FROM comments c
+        JOIN users u ON u.id = c.user_id
+        WHERE c.post_id = #{postId}
+        <if test="cursor != null">AND c.id &gt; #{cursor}</if>
+        ORDER BY c.id
+        LIMIT #{limit}
+    </select>
+
+    <!--
+      足したコメントを、書いた人と一緒に返す（WITH の中で足して、外で users とつなぐ）。
+      投稿がなければ、外部キーに当たってエラーになる（service で 404 にする）。書き込むので flushCache を付ける
+    -->
+    <select id="insert" resultMap="commentRowMap" flushCache="true" useCache="false">
+        WITH c AS (
+            INSERT INTO comments (post_id, user_id, body)
+            VALUES (#{postId}, #{userId}, #{body})
+            RETURNING id, post_id, user_id, body, created_at
+        )
+        SELECT <include refid="commentColumns"/>
+        FROM c
+        JOIN users u ON u.id = c.user_id
+    </select>
+
+    <!-- 数は、データベースの中で足す（DB設計 1.3。同時に書かれても、ずれない） -->
+    <select id="incrementCount" resultType="java.lang.Integer" flushCache="true" useCache="false">
+        UPDATE posts SET comment_count = comment_count + 1
+        WHERE id = #{postId}
+        RETURNING comment_count
+    </select>
+
+    <select id="findOwnerId" resultType="java.lang.Long">
+        SELECT user_id FROM comments WHERE id = #{id}
+    </select>
+
+    <!--
+      本人のコメントだけを消し（user_id も条件に入れる。N-18）、その投稿の数を1減らす。1回の SQL で行う。
+      消せなかったら（もうない・他の人のもの）、何も変えずに 0 行になる
+    -->
+    <select id="deleteAndCount" resultType="java.lang.Integer" flushCache="true" useCache="false">
+        WITH d AS (
+            DELETE FROM comments WHERE id = #{id} AND user_id = #{userId}
+            RETURNING post_id
+        )
+        UPDATE posts SET comment_count = comment_count - 1
+        FROM d
+        WHERE posts.id = d.post_id
+        RETURNING posts.comment_count
+    </select>
+</mapper>

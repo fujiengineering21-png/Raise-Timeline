@@ -56,6 +56,12 @@ public class PostService {
         return new HasNewResponse(postMapper.existsNewer(since, viewerId));
     }
 
+    /** 投稿1件（F-12・S-04）。ない投稿は 404。 */
+    @Transactional(readOnly = true)
+    public PostResponse get(long viewerId, long postId) {
+        return load(postId, viewerId);
+    }
+
     /** 投稿する（F-09）。 */
     @Transactional
     public PostResponse create(long userId, PostRequest request) {
@@ -92,7 +98,7 @@ public class PostService {
 
     private PostResponse load(long postId, long viewerId) {
         return postMapper
-                .findById(postId)
+                .findById(postId, viewerId)
                 .map(row -> PostResponse.from(row, viewerId))
                 .orElseThrow(PostService::notFound);
     }

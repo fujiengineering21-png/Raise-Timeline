@@ -5,10 +5,10 @@ import java.time.Instant;
 /**
  * 画面に返す投稿1件（機能定義書 02 の R-208）。
  *
- * <p>画像・アイコン・いいねは、それぞれの回で中身を入れる。今は形だけをそろえておく。
+ * <p>画像・アイコンは、それぞれの回で中身を入れる。今は形だけをそろえておく。
  *
  * @param imageUrl 画像の URL。画像の回まで null
- * @param likedByMe 自分がいいねしたか。いいねの回まで false
+ * @param likedByMe 自分がいいねしたか（R-401）
  * @param mine 自分の投稿か。true のときだけ「…」メニュー（編集・削除）を出す（R-312）
  * @param editedAt 編集した時刻。null でなければ「編集済み」（R-308）
  */
@@ -39,7 +39,7 @@ public record PostResponse(
                 null,
                 row.likeCount(),
                 row.commentCount(),
-                false,
+                row.likedByMe(),
                 row.userId() == viewerId,
                 row.createdAt(),
                 row.editedAt());
