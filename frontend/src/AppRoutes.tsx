@@ -4,6 +4,7 @@ import { LoginPage } from './features/auth/LoginPage'
 import { GuestOnly, RequireAuth } from './features/auth/RouteGuards'
 import { SignupPage } from './features/auth/SignupPage'
 import { HomePage } from './features/home/HomePage'
+import { PostDetailPage } from './features/postDetail/PostDetailPage'
 
 /** 住所と画面の対応（画面設計 2章） */
 export function AppRoutes() {
@@ -31,6 +32,16 @@ export function AppRoutes() {
           <RequireAuth>
             <AppLayout>
               <HomePage />
+            </AppLayout>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/posts/:id"
+        element={
+          <RequireAuth>
+            <AppLayout>
+              <PostDetailPage />
             </AppLayout>
           </RequireAuth>
         }

@@ -1,69 +1,78 @@
+import type { MouseEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/icons'
 import { formatCount, formatFullTime, formatRelativeTime } from './format'
+import { LikeButton } from './LikeButton'
 import type { Post } from './postApi'
 import { PostBody } from './PostBody'
 import { PostMenu } from './PostMenu'
+import { postPath } from './postPath'
 
 interface PostCardProps {
   post: Post
   onEdit: (post: Post) => void
   onDelete: (post: Post) => void
+  /** 投稿詳細（S-04）で大きく出す。本文を大きくし、日時をすべて本文の下に出す */
+  detail?: boolean
 }
 
-/** 数を出すだけの、押せないボタンの見た目（いいね・コメントの操作は、それぞれの回で作る） */
-interface CountProps {
-  icon: 'comment' | 'heart' | 'heartLine'
-  label: string
-  count: number
-  /** 自分がいいねを押した（ハートの色を変える。R-208） */
-  active?: boolean
-}
-
-function Count({ icon, label, count, active = false }: CountProps) {
-  return (
-    <span
-      role="img"
-      aria-label={`${label} ${count}件`}
-      className={`-ml-1.5 inline-flex items-center gap-1.5 px-1.5 py-1 text-[13px] ${active ? 'text-[#f91880]' : 'text-muted'}`}
-    >
-      <Icon name={icon} />
-      <span aria-hidden="true">{formatCount(count)}</span>
-    </span>
-  )
-}
+/** 押しても詳細へ移らない所（ボタン・リンク・メニュー） */
+const OWN_ACTIONS = 'button, a, [role="menu"]'
 
 /**
  * 投稿1件（画面設計 3.1 の投稿の部品・R-208）。
- * - 名前・アイコン（S-07）と本文（S-04）は、その画面を作るまで押せない
+ * - 枠のどこを押しても、投稿詳細（S-04）へ移る。ボタン・リンク・メニューと、
+ *   文字を選んでいるときは移らない（R-210）。キーボードでは、時間のリンクで移る
+ * - 吹き出しは、詳細のコメントの入力欄へのリンク（R-502）
+ * - 名前・アイコン（S-07）は、その画面を作るまで押せない
  * - 自分の投稿だけ「…」メニュー（R-312）
  */
-export function PostCard({ post, onEdit, onDelete }: PostCardProps) {
+export function PostCard({ post, onEdit, onDelete, detail = false }: PostCardProps) {
+  const navigate = useNavigate()
   const { author } = post
+
+  const openDetail = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target as Element
+    if (detail || target.closest(OWN_ACTIONS) || window.getSelection()?.toString()) {
+      return
+    }
+    void navigate(postPath(post.id))
+  }
+
   return (
     <article
-      className="flex gap-3 border-b border-line px-4 py-3"
+      className={`flex gap-3 border-b border-line px-4 py-3 ${detail ? '' : 'cursor-pointer hover:bg-[#fafafa]'}`}
       aria-label={`${author.displayName}さんの投稿`}
+      onClick={openDetail}
     >
       <Avatar src={author.iconUrl} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
           <span className="truncate font-bold">{author.displayName}</span>
           <span className="truncate text-muted">@{author.handle}</span>
-          <span className="text-muted" aria-hidden="true">
-            ·
-          </span>
-          <time
-            className="text-muted"
-            dateTime={post.createdAt}
-            title={formatFullTime(post.createdAt)}
-          >
-            {formatRelativeTime(post.createdAt)}
-          </time>
+          {!detail && (
+            <>
+              <span className="text-muted" aria-hidden="true">
+                ·
+              </span>
+              <Link
+                to={postPath(post.id)}
+                className="text-muted no-underline hover:underline"
+                aria-label={`${formatRelativeTime(post.createdAt)}（投稿の詳細を開く）`}
+              >
+                <time dateTime={post.createdAt} title={formatFullTime(post.createdAt)}>
+                  {formatRelativeTime(post.createdAt)}
+                </time>
+              </Link>
+            </>
+          )}
           {post.editedAt && <span className="text-[13px] text-muted">· 編集済み</span>}
           {post.mine && <PostMenu onEdit={() => onEdit(post)} onDelete={() => onDelete(post)} />}
         </div>
-        <PostBody body={post.body} />
+        <div className={detail ? 'mt-2 text-[19px]' : ''}>
+          <PostBody body={post.body} />
+        </div>
         {post.imageUrl && (
           <img
             src={post.imageUrl}
@@ -72,14 +81,23 @@ export function PostCard({ post, onEdit, onDelete }: PostCardProps) {
             className="mt-2.5 block max-h-[510px] max-w-full rounded-2xl border border-line object-cover"
           />
         )}
-        <div className="mt-2 flex gap-8 sm:gap-12">
-          <Count icon="comment" label="コメント" count={post.commentCount} />
-          <Count
-            icon={post.likedByMe ? 'heart' : 'heartLine'}
-            label="いいね"
-            count={post.likeCount}
-            active={post.likedByMe}
-          />
+        {detail && (
+          <p className="mt-3 mb-0 text-muted">
+            <time dateTime={post.createdAt}>{formatFullTime(post.createdAt)}</time>
+          </p>
+        )}
+        <div
+          className={`flex gap-8 sm:gap-12 ${detail ? 'mt-3 border-t border-line py-2' : 'mt-2'}`}
+        >
+          <Link
+            to={`${postPath(post.id)}?focus=comment`}
+            aria-label={`コメント ${post.commentCount}件`}
+            className="-ml-1.5 inline-flex items-center gap-1.5 rounded-full px-1.5 py-1 text-[13px] text-muted no-underline hover:bg-notice hover:text-primary"
+          >
+            <Icon name="comment" />
+            <span aria-hidden="true">{formatCount(post.commentCount)}</span>
+          </Link>
+          <LikeButton post={post} />
         </div>
       </div>
     </article>
