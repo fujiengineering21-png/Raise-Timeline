@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  いいねの SQL。値は必ず #{} で入れる（N-16）。
+  1回の押しで動かす SQL は2回だけ（足す・消す ＋ 数を変える・読む）。件数で増えない（DB設計 4.6）
+-->
+<mapper namespace="com.raisetimeline.like.LikeMapper">
+
+    <!--
+      同じ人が同じ投稿に2回入れようとしたら、主キーに当たって何もしない（R-403・AC-405）。
+      同時に2回届いても、2つ目は1つ目の確定を待ってから「もうある」と分かり、0 行になる
+    -->
+    <insert id="insert">
+        INSERT INTO likes (user_id, post_id) VALUES (#{userId}, #{postId})
+        ON CONFLICT (user_id, post_id) DO NOTHING
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM likes WHERE user_id = #{userId} AND post_id = #{postId}
+    </delete>
+
+    <!--
+      数は、データベースの中で足し引きする（DB設計 1.3）。読んでから書くのではないので、
+      2人が同時に押しても、行のロックで1つずつ進み、ずれない（AC-406）
+    -->
+    <select id="addToCount" resultType="java.lang.Integer" flushCache="true" useCache="false">
+        UPDATE posts SET like_count = like_count + #{delta}
+        WHERE id = #{postId}
+        RETURNING like_count
+    </select>
+
+    <select id="findCount" resultType="java.lang.Integer">
+        SELECT like_count FROM posts WHERE id = #{postId}
+    </select>
+</mapper>

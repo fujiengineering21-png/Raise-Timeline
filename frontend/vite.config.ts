@@ -19,6 +19,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // 同時に動かすテストの数。決めないと CPU の数（8）だけ動かし、それぞれが画面の作り物（jsdom）で
+    // メモリを使う。Mac が重いと、テストが5秒で終わらず時間切れになった（2026-12-29）。
+    // 待ち時間は延ばさず、同時に動かす数を減らす
+    maxWorkers: 2,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

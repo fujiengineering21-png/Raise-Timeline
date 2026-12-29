@@ -4,8 +4,8 @@ import { request } from '../../api/client'
 /** タイムラインのタブ（機能定義書 02 の5章）。サーバーへは、この名前のまま送る */
 export type TimelineTab = 'all' | 'following'
 
-/** 投稿した人（画面に出してよいものだけ） */
-const authorSchema = z.object({
+/** 投稿した人・コメントした人（画面に出してよいものだけ） */
+export const authorSchema = z.object({
   id: z.number(),
   handle: z.string(),
   displayName: z.string(),
@@ -76,4 +76,24 @@ export function updatePost(id: number, body: string): Promise<Post> {
 /** 自分の投稿を消す（DELETE /api/posts/{id}）。返事は中身なし（204） */
 export async function deletePost(id: number): Promise<void> {
   await request(`/api/posts/${id}`, z.undefined(), { method: 'DELETE', auth: true })
+}
+
+/** 投稿を1件読む（GET /api/posts/{id}。S-04 投稿詳細） */
+export function fetchPost(id: number): Promise<Post> {
+  return request(`/api/posts/${id}`, postSchema, { auth: true })
+}
+
+/** いいねのあとの、サーバーの値（04 の5章） */
+const likeResultSchema = z.object({ liked: z.boolean(), likeCount: z.number() })
+
+export type LikeResult = z.infer<typeof likeResultSchema>
+
+/** いいねする（POST /api/posts/{id}/like）。もう押してあっても、エラーにならない */
+export function likePost(id: number): Promise<LikeResult> {
+  return request(`/api/posts/${id}/like`, likeResultSchema, { method: 'POST', auth: true })
+}
+
+/** いいねを取り消す（DELETE /api/posts/{id}/like）。まだ押していなくても、エラーにならない */
+export function unlikePost(id: number): Promise<LikeResult> {
+  return request(`/api/posts/${id}/like`, likeResultSchema, { method: 'DELETE', auth: true })
 }

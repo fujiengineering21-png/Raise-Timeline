@@ -15,6 +15,7 @@
             <arg column="image_key" javaType="String"/>
             <arg column="like_count" javaType="_int"/>
             <arg column="comment_count" javaType="_int"/>
+            <arg column="liked_by_me" javaType="_boolean"/>
             <arg column="created_at" javaType="java.time.Instant"/>
             <arg column="edited_at" javaType="java.time.Instant"/>
         </constructor>
@@ -23,7 +24,18 @@
     <sql id="postColumns">
         p.id, p.user_id, u.handle AS author_handle, u.display_name AS author_display_name,
         u.icon_key AS author_icon_key, p.body, p.image_key, p.like_count, p.comment_count,
-        p.created_at, p.edited_at
+        l.user_id IS NOT NULL AS liked_by_me, p.created_at, p.edited_at
+    </sql>
+
+    <!--
+      投稿と、書いた人と、「見ている人がいいねしたか」を、1回の SQL で一緒に読む（N+1 問題を起こさない。DB設計 4.3・4.4）。
+      likes の主キーは (user_id, post_id) なので、1件の投稿につながるのは0か1行。行が増えることはない。
+      数（like_count・comment_count）は数えずに、posts の列を使う（DB設計 1.3）
+    -->
+    <sql id="postFrom">
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = #{viewerId}
     </sql>
 
     <!--
@@ -34,8 +46,7 @@
     -->
     <select id="findTimeline" resultMap="postRowMap">
         SELECT <include refid="postColumns"/>
-        FROM posts p
-        JOIN users u ON u.id = p.user_id
+        <include refid="postFrom"/>
         <where>
             <if test="ownOnly">p.user_id = #{viewerId}</if>
             <if test="cursor != null">AND p.id &lt; #{cursor}</if>
@@ -58,8 +69,7 @@
 
     <select id="findById" resultMap="postRowMap">
         SELECT <include refid="postColumns"/>
-        FROM posts p
-        JOIN users u ON u.id = p.user_id
+        <include refid="postFrom"/>
         WHERE p.id = #{id}
     </select>
 

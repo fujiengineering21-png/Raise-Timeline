@@ -1,7 +1,7 @@
 package com.raisetimeline.post;
 
-import com.raisetimeline.common.ApiException;
 import com.raisetimeline.common.ApiResponse;
+import com.raisetimeline.common.QueryParams;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -37,7 +37,7 @@ public class PostController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(name = "tab", required = false) String tab,
             @RequestParam(name = "cursor", required = false) String cursor) {
-        Long position = cursor == null ? null : number(cursor, 1, "続きの位置が正しくありません");
+        Long position = QueryParams.optionalCursor(cursor);
         return ApiResponse.ok(postService.timeline(userId(jwt), TimelineTab.parse(tab), position));
     }
 
@@ -48,8 +48,15 @@ public class PostController {
             @RequestParam(name = "tab", required = false) String tab,
             @RequestParam(name = "since", required = false) String since) {
         TimelineTab parsedTab = TimelineTab.parse(tab);
-        long position = number(since, 0, "比べる投稿の位置が正しくありません");
+        long position = QueryParams.number(since, 0, "比べる投稿の位置が正しくありません");
         return ApiResponse.ok(postService.hasNew(userId(jwt), parsedTab, position));
+    }
+
+    /** 投稿1件（F-12・S-04）。 */
+    @GetMapping("/posts/{id}")
+    public ApiResponse<PostResponse> get(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable("id") long id) {
+        return ApiResponse.ok(postService.get(userId(jwt), id));
     }
 
     /** 投稿する（F-09）。 */
@@ -78,24 +85,6 @@ public class PostController {
     }
 
     private static long userId(Jwt jwt) {
-        return Long.parseLong(jwt.getSubject());
-    }
-
-    /** 数字だけの文字を、min 以上の整数として読む。読めなければ 400。 */
-    private static long number(String value, long min, String message) {
-        long parsed;
-        try {
-            parsed = value == null ? Long.MIN_VALUE : Long.parseLong(value);
-        } catch (NumberFormatException ex) {
-            throw badRequest(message);
-        }
-        if (parsed < min) {
-            throw badRequest(message);
-        }
-        return parsed;
-    }
-
-    private static ApiException badRequest(String message) {
-        return new ApiException(HttpStatus.BAD_REQUEST, "BAD_REQUEST", message);
+        return QueryParams.userId(jwt);
     }
 }

@@ -11,7 +11,7 @@ import org.apache.ibatis.annotations.Param;
 public interface PostMapper {
 
     /**
-     * タイムラインを新しい順に読む（R-201・R-202・R-205）。
+     * タイムラインを新しい順に読む（R-201・R-202・R-205）。likedByMe も同じ SQL で読む（DB設計 4.3）。
      *
      * @param ownOnly true なら、viewerId の人の投稿だけ（「フォロー中」。フォローの回に、フォローした人を足す）
      * @param cursor この ID より古いものを読む。null なら最新から
@@ -29,7 +29,8 @@ public interface PostMapper {
     /** 投稿を足して、できた ID を返す。 */
     long insert(@Param("userId") long userId, @Param("body") String body);
 
-    Optional<PostRow> findById(@Param("id") long id);
+    /** 投稿1件。likedByMe は viewerId の人がいいねしたか。 */
+    Optional<PostRow> findById(@Param("id") long id, @Param("viewerId") long viewerId);
 
     /** 投稿を書いた人の ID。投稿がなければ空。 */
     Optional<Long> findOwnerId(@Param("id") long id);

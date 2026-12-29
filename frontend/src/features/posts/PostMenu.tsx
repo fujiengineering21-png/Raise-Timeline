@@ -3,7 +3,8 @@ import { ICON_BUTTON } from '../../components/buttonStyles'
 import { Icon } from '../../components/icons'
 
 interface PostMenuProps {
-  onEdit: () => void
+  /** ないときは「編集」を出さない（コメントは削除だけ。R-505・R-509） */
+  onEdit?: () => void
   onDelete: () => void
 }
 
@@ -11,7 +12,7 @@ const MENU_ITEM =
   'block w-full cursor-pointer border-none bg-transparent px-4 py-3 text-left font-bold hover:bg-hover focus-visible:bg-hover'
 
 /**
- * 自分の投稿の「…」メニュー（編集・削除。R-312）。
+ * 自分の投稿・コメントの「…」メニュー（編集・削除。R-312・R-505）。
  * 外を押す・Esc で閉じる。項目を選ぶと「…」に選択を戻してから進める
  * （開いたモーダルを閉じたとき、選択が「…」に戻るように）
  */
@@ -72,16 +73,19 @@ export function PostMenu({ onEdit, onDelete }: PostMenuProps) {
           role="menu"
           className="absolute top-8 right-0 z-20 min-w-40 rounded-xl bg-white py-1 shadow-[0_0_15px_rgba(101,119,134,0.2),0_0_3px_rgba(101,119,134,0.15)]"
         >
+          {onEdit && (
+            <button
+              ref={firstItemRef}
+              type="button"
+              role="menuitem"
+              className={MENU_ITEM}
+              onClick={() => choose(onEdit)}
+            >
+              編集
+            </button>
+          )}
           <button
-            ref={firstItemRef}
-            type="button"
-            role="menuitem"
-            className={MENU_ITEM}
-            onClick={() => choose(onEdit)}
-          >
-            編集
-          </button>
-          <button
+            ref={onEdit ? undefined : firstItemRef}
             type="button"
             role="menuitem"
             className={`${MENU_ITEM} text-danger`}

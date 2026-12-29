@@ -214,10 +214,16 @@ describe('S-03 タイムライン：投稿の見せ方（R-208・R-305）', () =
       'title',
       '2020年12月24日 09:00',
     )
-    expect(within(card).getByRole('img', { name: 'コメント 3件' })).toHaveTextContent('3')
-    expect(within(card).getByRole('img', { name: 'いいね 12345件' })).toHaveTextContent('1.2万')
-    // いいね・コメントは、それぞれの回まで押せない（見た目だけ）
-    expect(within(card).queryByRole('button')).toBeNull()
+    // 吹き出しは、詳細のコメントの入力欄へのリンク（R-502）
+    expect(within(card).getByRole('link', { name: 'コメント 3件' })).toHaveAttribute(
+      'href',
+      '/posts/1?focus=comment',
+    )
+    expect(within(card).getByRole('link', { name: 'コメント 3件' })).toHaveTextContent('3')
+    // 自分が押したいいねは、押された状態で出す（R-401）
+    const like = within(card).getByRole('button', { name: 'いいね 12345件' })
+    expect(like).toHaveTextContent('1.2万')
+    expect(like).toHaveAttribute('aria-pressed', 'true')
     // 他の人の投稿には「…」メニューを出さない（R-312）
     expect(within(card).queryByRole('button', { name: 'メニュー' })).toBeNull()
   })
@@ -263,7 +269,9 @@ describe('S-03 タイムライン：投稿の見せ方（R-208・R-305）', () =
     const mine = await screen.findByRole('article', { name: '太郎さんの投稿' })
     expect(within(mine).getByRole('button', { name: 'メニュー' })).toBeInTheDocument()
     expect(
-      within(screen.getByRole('article', { name: '次郎さんの投稿' })).queryByRole('button'),
+      within(screen.getByRole('article', { name: '次郎さんの投稿' })).queryByRole('button', {
+        name: 'メニュー',
+      }),
     ).toBeNull()
   })
 })

@@ -4,8 +4,9 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { refreshSession } from '../../api/client'
 import { ACCOUNT_SWITCHED } from '../../lib/messages'
-import { authResponse, jiro, makePost, myPost, ok, taro } from '../../test/fixtures'
+import { authResponse, fail, jiro, makePost, myPost, ok, taro } from '../../test/fixtures'
 import { makeGate } from '../../test/gate'
+import { intersectAll } from '../../test/intersection'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import {
@@ -198,6 +199,44 @@ describe('送っている途中で人が替わったとき（LOW-1）', () => {
     expect(screen.getByText('太郎の前の投稿')).toBeInTheDocument()
     expectJiroScreen()
   })
+
+  it.each([
+    ['消せた', () => new HttpResponse(null, { status: 204 }), '投稿を削除しました'],
+    [
+      '消せなかった（500）',
+      () => HttpResponse.json(fail('INTERNAL_ERROR', '不具合'), { status: 500 }),
+      '削除できませんでした。もう一度お試しください',
+    ],
+  ])(
+    '削除（%s）：前の人へのお知らせを、次の人に出さない（再レビュー L1）',
+    async (_name, answer, message) => {
+      serveSwitchToJiro()
+      serveTaroReloadHeld()
+      const gate = makeGate()
+      let answered = false
+      server.use(
+        http.delete('/api/posts/1', async () => {
+          await gate.wait
+          answered = true
+          return answer()
+        }),
+      )
+      const user = await openAsTaro()
+
+      await user.click(
+        within(screen.getByRole('article')).getByRole('button', { name: 'メニュー' }),
+      )
+      await user.click(screen.getByRole('menuitem', { name: '削除' }))
+      await user.click(screen.getByRole('button', { name: '削除する' }))
+      await switchToJiro()
+      gate.open()
+      await waitFor(() => expect(answered).toBe(true))
+      await settle()
+
+      expect(screen.queryByText(message)).toBeNull()
+      expect(screen.getByText('次郎が見る一覧')).toBeInTheDocument()
+    },
+  )
 })
 
 // ---- タブが替わる ----
@@ -269,5 +308,48 @@ describe('読み直しの途中でタブを替えたとき（HIGH-2・MEDIUM-1�
     await waitFor(() => expect(held.calls).toHaveLength(4))
     expect(held.calls[3]?.get('tab')).toBe('following')
     held.release()
+  })
+})
+
+describe('続きを読んでいる最中に押し直して、タブを替えたとき（#12 の P7）', () => {
+  it('「すべて」の読み直しが失敗しても、「フォロー中」の画面に知らせない', async () => {
+    const nextPage = makeGate()
+    const reloadGate = makeGate()
+    let reloads = 0
+    let nextPageStarted = false
+    server.use(
+      http.get('/api/timeline', async ({ request }) => {
+        const params = new URL(request.url).searchParams
+        if (params.get('tab') === 'following') {
+          return HttpResponse.json(
+            ok({ items: [makePost(100, { body: 'フォロー中の投稿' })], nextCursor: null }),
+          )
+        }
+        if (params.get('cursor') !== null) {
+          nextPageStarted = true
+          await nextPage.wait
+          return HttpResponse.json(ok({ items: postsDesc(5), nextCursor: null }))
+        }
+        if (++reloads === 2) {
+          await reloadGate.wait
+          return HttpResponse.error()
+        }
+        return HttpResponse.json(ok({ items: postsDesc(25).slice(0, 20), nextCursor: 6 }))
+      }),
+    )
+    const user = await openHome()
+    await screen.findByText('投稿25')
+
+    act(() => intersectAll())
+    await waitFor(() => expect(nextPageStarted).toBe(true))
+    await user.click(tab('すべて'))
+    await waitFor(() => expect(reloads).toBe(2))
+    await user.click(tab('フォロー中'))
+    await screen.findByText('フォロー中の投稿')
+    reloadGate.open()
+    await settle()
+
+    expect(screen.queryByText(RELOAD_FAILED)).toBeNull()
+    nextPage.open()
   })
 })

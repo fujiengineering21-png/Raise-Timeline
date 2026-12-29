@@ -1,8 +1,9 @@
 import { useQueryClient, type UseInfiniteQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, isConnectionOrServerFailure } from '../../api/client'
+import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
 import { BUTTON_OUTLINE } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { ListMessage, Skeletons } from '../../components/ListStates'
 import { Spinner } from '../../components/Spinner'
 import { useToast } from '../../components/useToast'
 import { EditPostModal } from '../posts/EditPostModal'
@@ -16,30 +17,6 @@ const DELETE_FAILED = '削除できませんでした。もう一度お試しく
 interface TimelineFeedProps {
   tab: TimelineTab
   query: UseInfiniteQueryResult<Feed>
-}
-
-/** 最初の読み込み中（灰色の形。画面設計 3.1） */
-function Skeletons() {
-  return (
-    <div role="status" aria-label="読み込み中">
-      {[0, 1, 2].map((index) => (
-        <div key={index} className="mx-4 my-3 h-24 animate-pulse rounded-xl bg-line" />
-      ))}
-    </div>
-  )
-}
-
-function ListMessage({ text, onRetry }: { text: string; onRetry?: () => void }) {
-  return (
-    <div className="px-4 py-8 text-center text-muted">
-      <p className="mt-0 mb-3">{text}</p>
-      {onRetry && (
-        <button type="button" className={BUTTON_OUTLINE} onClick={onRetry}>
-          もう一度読み込む
-        </button>
-      )}
-    </div>
-  )
 }
 
 /** 投稿が1件もないときの案内（02 の6章） */
@@ -83,16 +60,26 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
 
   const confirmDelete = (post: Post) => {
     setDeleting(null)
+    // 途中で別の人に替わっていたら、次の人に知らせない（2026-12-29 の再レビュー L1）。
+    // 消えた投稿は、だれの一覧からも外してよいので、外すのは続ける
+    const sameUser = () => post.author.id === getCurrentUserId()
     deletePost(post.id).then(
       () => {
         void removePost(queryClient, post.id)
-        showToast('投稿を削除しました')
+        if (sameUser()) {
+          showToast('投稿を削除しました')
+        }
       },
       (error: unknown) => {
         // もうない投稿は、サーバーの文を出して、一覧から外す（03 の6章）
         if (error instanceof ApiError && error.status === 404) {
           void removePost(queryClient, post.id)
-          showToast(error.message)
+          if (sameUser()) {
+            showToast(error.message)
+          }
+          return
+        }
+        if (!sameUser()) {
           return
         }
         showToast(

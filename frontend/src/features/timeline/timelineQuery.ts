@@ -1,6 +1,12 @@
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { getCurrentUserId } from '../../api/client'
-import { fetchTimeline, type Post, type TimelinePage, type TimelineTab } from '../posts/postApi'
+import {
+  fetchTimeline,
+  type LikeResult,
+  type Post,
+  type TimelinePage,
+  type TimelineTab,
+} from '../posts/postApi'
 
 /** 一覧の1回分。最初の回だけ、読んだときのいちばん上の ID を覚える（お知らせの since） */
 export interface FeedPage extends TimelinePage {
@@ -134,6 +140,32 @@ export async function replacePost(client: QueryClient, post: Post): Promise<bool
   return true
 }
 
+/** 覚えている一覧の中から、投稿を探す。なければ undefined */
+export function findFeedPost(client: QueryClient, id: number): Post | undefined {
+  for (const [, feed] of client.getQueriesData<Feed>(ALL_FEEDS)) {
+    const post = feed?.pages.flatMap((page) => page.items).find((item) => item.id === id)
+    if (post) {
+      return post
+    }
+  }
+  return undefined
+}
+
+/**
+ * いいねの返事（サーバーの値）を、一覧の投稿に入れる（R-405）。
+ * 読み直しの途中なら、読み直しをやり直す（先に出た読み直しの返事は、いいねの前の値かもしれないため。
+ * 2026-12-29 の再レビュー M1）
+ */
+export function setFeedLike(client: QueryClient, id: number, like: LikeResult): Promise<void> {
+  return changeFeeds(client, (feed) =>
+    mapItems(feed, (items) =>
+      items.map((item) =>
+        item.id === id ? { ...item, likedByMe: like.liked, likeCount: like.likeCount } : item,
+      ),
+    ),
+  )
+}
+
 /** 一覧から投稿を外す（R-310。404 のときも外す） */
 export function removePost(client: QueryClient, id: number): Promise<void> {
   return changeFeeds(client, (feed) =>
@@ -149,7 +181,7 @@ export type ReloadResult = 'reloaded' | 'stale'
  * - 読めるまでは、今の一覧を残す。失敗したら throw する（一覧はそのまま）
  * - 読んでいる途中に自分が投稿・編集・削除したら、読み直しをやり直す
  *   （先に出た返事には、その変更が入っていないかもしれないため）
- * - 読み直しを始めたときの一覧と、書き込むときの一覧が違えば、書き込まずに 'stale' を返す。
+ * - 読み直しを始めたときの一覧と、書き込むときの一覧が違えば（または見ている画面がなければ）、書き込まずに 'stale' を返す。
  *   失敗しても throw しない（知らせない）。2026-12-27 の点検 HIGH-1・HIGH-2
  *   - 人が替わった（clear() で消えて、次の人の一覧ができた）：前の人の一覧を次の人に出さない
  *   - タブを替えた（一覧が片づけられた）：戻ったときに、古い一覧を使わずに最新を読む
@@ -158,7 +190,10 @@ export async function reloadFeed(client: QueryClient, tab: TimelineTab): Promise
   const key = timelineKey(tab)
   const findFeed = () => client.getQueryCache().find({ queryKey: key, exact: true })
   const target = findFeed()
-  const isCurrent = () => target !== undefined && findFeed() === target
+  // 同じ一覧で、しかも見ている画面がある。続きを読んでいる最中の一覧は、タブを離れても
+  // 片づけられずに残るので、「同じ一覧」だけでは替えたことに気づけない（#12 の P7）
+  const isCurrent = () =>
+    target !== undefined && findFeed() === target && target.getObserversCount() > 0
   let page: FeedPage
   try {
     let before: number
