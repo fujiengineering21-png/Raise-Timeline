@@ -1,4 +1,9 @@
-import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  type InfiniteData,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query'
 import { getCurrentUserId } from '../../api/client'
 import {
   fetchTimeline,
@@ -91,12 +96,17 @@ const ALL_FEEDS = { queryKey: ['timeline'] } as const
  * - 最初の20件を読んでいる最中（まだ一覧がない）なら、読み直す。
  *   サーバーではもう変わっているので、読み直せば変更が入る
  */
-async function changeFeeds(client: QueryClient, change: (feed: Feed) => Feed): Promise<void> {
+async function changeFeeds(
+  client: QueryClient,
+  change: (feed: Feed, queryKey: QueryKey) => Feed,
+): Promise<void> {
   changeCounts.set(client, changeCount(client) + 1)
   await client.cancelQueries(ALL_FEEDS)
   for (const query of client.getQueryCache().findAll(ALL_FEEDS)) {
     if (client.getQueryData<Feed>(query.queryKey)) {
-      client.setQueryData<Feed>(query.queryKey, (feed) => (feed ? change(feed) : feed))
+      client.setQueryData<Feed>(query.queryKey, (feed) =>
+        feed ? change(feed, query.queryKey) : feed,
+      )
     } else {
       void client.refetchQueries({ queryKey: query.queryKey, exact: true })
     }
@@ -112,19 +122,27 @@ function isCurrentUsers(post: Post): boolean {
   return post.author.id === getCurrentUserId()
 }
 
+/** ほかの人の投稿の一覧（プロフィール S-07 の ['timeline', 'user', ID]）か */
+function isOthersFeed(queryKey: QueryKey, post: Post): boolean {
+  return queryKey[1] === 'user' && queryKey[2] !== post.author.handle
+}
+
 /**
  * 自分の投稿を、いちばん上に足す（R-306）。
  * 自分の投稿は「すべて」にも「フォロー中」にも出る（R-201・R-202）ので、両方に足す。
+ * 自分のプロフィールの一覧にも足す。ほかの人のプロフィールの一覧には足さない（その人の投稿ではないため）。
  * 人が替わっていて足さなかったら false
  */
 export async function prependPost(client: QueryClient, post: Post): Promise<boolean> {
   if (!isCurrentUsers(post)) {
     return false
   }
-  await changeFeeds(client, (feed) =>
-    mapItems(feed, (items, index) =>
-      index === 0 ? [post, ...items.filter((item) => item.id !== post.id)] : items,
-    ),
+  await changeFeeds(client, (feed, queryKey) =>
+    isOthersFeed(queryKey, post)
+      ? feed
+      : mapItems(feed, (items, index) =>
+          index === 0 ? [post, ...items.filter((item) => item.id !== post.id)] : items,
+        ),
   )
   return true
 }

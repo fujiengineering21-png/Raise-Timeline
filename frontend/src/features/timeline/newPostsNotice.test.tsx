@@ -5,6 +5,7 @@ import { makePost, myPost, ok } from '../../test/fixtures'
 import { openHome, postInput, postsDesc, serveTimeline, submitButton } from '../../test/timeline'
 import { scrollToMock } from '../../test/scroll'
 import { server } from '../../test/server'
+import { TAB_STORAGE_KEY } from './tabStorage'
 import { NEW_POSTS_CHECK_MS } from './useNewPostsCheck'
 
 const NOTICE = '新しい投稿があります'
@@ -63,6 +64,20 @@ describe('新しい投稿のお知らせ（R-212）', () => {
     expect(await screen.findByRole('button', { name: NOTICE })).toBeInTheDocument()
     expect(calls[0]?.get('since')).toBe('3')
     expect(calls[0]?.get('tab')).toBe('all')
+  })
+
+  it('「フォロー中」のタブでは tab=following で聞く（サーバーは、フォローした人の投稿だけを数える）', async () => {
+    localStorage.setItem(TAB_STORAGE_KEY, 'following')
+    serveTimeline(postsDesc(2))
+    const calls = serveHasNew()
+    await openHome()
+    await screen.findByText('投稿2')
+
+    waitInterval()
+
+    expect(await screen.findByRole('button', { name: NOTICE })).toBeInTheDocument()
+    expect(calls[0]?.get('tab')).toBe('following')
+    expect(calls[0]?.get('since')).toBe('2')
   })
 
   it('お知らせは上の帯（タブの下）に出すので、下までスクロールしても見える', async () => {

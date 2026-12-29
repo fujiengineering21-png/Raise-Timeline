@@ -16,6 +16,11 @@ export interface AuthContextValue {
   signIn: (response: AuthResponse) => void
   /** ログアウトして、ログイン画面へ移る。サーバーに届かなければ false（ログインのまま） */
   signOut: () => Promise<boolean>
+  /**
+   * ログイン中の人の情報を、直したあとの値にする（プロフィールの保存。左のメニューの表示名）。
+   * 今ログインしている人と違う人の情報なら、何もしない
+   */
+  updateUser: (user: User) => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

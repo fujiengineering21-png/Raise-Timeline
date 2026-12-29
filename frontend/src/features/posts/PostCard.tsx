@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/icons'
+import { userPath } from '../profile/userPath'
 import { formatCount, formatFullTime, formatRelativeTime } from './format'
 import { LikeButton } from './LikeButton'
 import type { Post } from './postApi'
@@ -30,7 +31,7 @@ const OWN_ACTIONS = 'button, a, [role="menu"]'
  * - 枠のどこを押しても、投稿詳細（S-04）へ移る。ボタン・リンク・メニューと、
  *   文字を選んでいるときは移らない（R-210）。キーボードでは、時間のリンクで移る
  * - 吹き出しは、詳細のコメントの入力欄へのリンク（R-502）
- * - 名前・アイコン（S-07）は、その画面を作るまで押せない
+ * - 名前・アイコンは、その人のプロフィール（S-07）へのリンク（R-603）
  * - 自分の投稿だけ「…」メニュー（R-312）
  */
 export function PostCard({
@@ -67,10 +68,18 @@ export function PostCard({
       aria-label={`${author.displayName}さんの投稿`}
       onClick={openDetail}
     >
-      <Avatar src={author.iconUrl} />
+      {/* 名前のリンクと同じ先。キーボードと読み上げでは、名前のリンクだけを使う */}
+      <Link to={userPath(author.handle)} tabIndex={-1} aria-hidden="true" className="self-start">
+        <Avatar src={author.iconUrl} />
+      </Link>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-          <span className="truncate font-bold">{author.displayName}</span>
+          <Link
+            to={userPath(author.handle)}
+            className="truncate font-bold text-ink no-underline hover:underline"
+          >
+            {author.displayName}
+          </Link>
           <span className="truncate text-muted">@{author.handle}</span>
           {!detail && (
             <>

@@ -277,7 +277,7 @@ describe('S-03 タイムライン：投稿の見せ方（R-208・R-305）', () =
 })
 
 describe('画面の枠（画面設計 3.1）', () => {
-  it('メニューに、自分の表示名と @ID を出す。まだない画面は押せない', async () => {
+  it('メニューに、自分の表示名と @ID を出す。検索は押せない。プロフィールは自分の画面へ', async () => {
     serveTimeline([])
     await openHome()
 
@@ -290,8 +290,8 @@ describe('画面の枠（画面設計 3.1）', () => {
     )
     expect(within(nav).getByRole('link', { name: '検索' })).toHaveAttribute('aria-disabled', 'true')
     expect(within(nav).getByRole('link', { name: 'プロフィール' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+      'href',
+      '/users/taro',
     )
   })
 
