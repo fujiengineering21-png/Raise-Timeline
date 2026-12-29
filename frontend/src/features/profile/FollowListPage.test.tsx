@@ -1,7 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { fail, ok } from '../../test/fixtures'
+import { refreshSucceeds } from '../../test/handlers'
 import { intersectAll } from '../../test/intersection'
 import {
   makeProfile,
@@ -11,6 +13,7 @@ import {
   serveProfiles,
   serveUserPosts,
 } from '../../test/profile'
+import { renderApp, renderBrowserApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 
 // S-09 フォロー・フォロワー一覧画面（07 の R-709。画面設計 3.10）
@@ -159,5 +162,41 @@ describe('S-09 一覧：空・読めないとき（07 の6章）', () => {
     expect(await screen.findByText('このユーザーは見つかりません')).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '一覧の種類' })).toBeNull()
     expect(screen.getByRole('link', { name: 'ホームへ戻る' })).toBeInTheDocument()
+  })
+})
+
+describe('S-09 一覧：タブを替えたあとの「戻る」（L4）', () => {
+  function serveBoth() {
+    serveProfiles({ jiro: makeProfile() })
+    serveFollowList('following', [makeRow(7)])
+    serveFollowList('followers', [makeRow(6)])
+    server.use(refreshSucceeds)
+  }
+
+  it('住所を直接開いてタブを替えても、「戻る」でアプリの外へ出ず、タイムラインへ移る', async () => {
+    serveBoth()
+    const user = userEvent.setup()
+    renderBrowserApp('/users/jiro/following')
+    await screen.findByRole('heading', { name: '次郎', level: 1 }, { timeout: 5000 })
+
+    await user.click(screen.getByRole('link', { name: 'フォロワー' }))
+    await waitFor(() => expect(location()).toHaveTextContent('/users/jiro/followers'))
+    await user.click(screen.getByRole('button', { name: '戻る' }))
+
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  })
+
+  it('アプリの中から来たら、タブを替えても「戻る」で来た画面へ戻る', async () => {
+    serveBoth()
+    serveUserPosts([])
+    const user = userEvent.setup()
+    renderApp(['/users/jiro', '/users/jiro/following'])
+    await screen.findByRole('heading', { name: '次郎', level: 1 }, { timeout: 5000 })
+
+    await user.click(screen.getByRole('link', { name: 'フォロワー' }))
+    await waitFor(() => expect(location()).toHaveTextContent('/users/jiro/followers'))
+    await user.click(screen.getByRole('button', { name: '戻る' }))
+
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/users\/jiro$/))
   })
 })

@@ -2,6 +2,7 @@ import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } f
 import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { Avatar } from '../../components/Avatar'
 import { BUTTON_OUTLINE, BUTTON_PRIMARY } from '../../components/buttonStyles'
+import { counterClass } from '../../components/counterStyle'
 import {
   BODY_CONTROL_MESSAGE,
   BODY_MAX,
@@ -34,17 +35,6 @@ interface ComposerProps {
   showAvatar?: boolean
   /** 「キャンセル」ボタンを出す（S-05） */
   onCancel?: () => void
-}
-
-/** 残りの字数の色（R-302）：20字から黄色、0字を超えたら赤 */
-function counterClass(left: number): string {
-  if (left < 0) {
-    return 'font-bold text-danger'
-  }
-  if (left <= BODY_WARN_REMAINING) {
-    return 'font-bold text-[#c98a00]'
-  }
-  return 'text-muted'
 }
 
 /** 失敗したときに欄の下に出す文 */
@@ -149,13 +139,15 @@ export function Composer({
           onKeyDown={handleKeyDown}
         />
         {message && (
-          <p className="mt-1 mb-0 text-sm text-danger" role="alert">
+          <p className="mt-1 mb-0 text-sm text-danger-ink" role="alert">
             {message}
           </p>
         )}
         <div className="flex items-center gap-2.5 border-t border-line pt-2">
           <span className="flex-1" />
-          <span className={`min-w-[2.5em] text-right text-[13px] ${counterClass(left)}`}>
+          <span
+            className={`min-w-[2.5em] text-right text-[13px] ${counterClass(left, BODY_WARN_REMAINING)}`}
+          >
             <span className="sr-only">残りの字数 </span>
             {left}
           </span>

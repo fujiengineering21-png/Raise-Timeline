@@ -82,12 +82,12 @@ describe('投稿する（F-09・R-301〜R-306）', () => {
 
     await user.type(input, 'あ')
     expect(counter()).toHaveTextContent('20')
-    expect(counter()).toHaveClass('text-[#c98a00]')
+    expect(counter()).toHaveClass('text-warn-ink')
     expect(submitButton()).toBeEnabled()
 
     await user.paste('あ'.repeat(21))
     expect(counter()).toHaveTextContent('-1')
-    expect(counter()).toHaveClass('text-danger')
+    expect(counter()).toHaveClass('text-danger-ink')
     expect(submitButton()).toBeDisabled()
   })
 

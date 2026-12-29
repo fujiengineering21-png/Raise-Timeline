@@ -66,7 +66,7 @@ export function TextField({
         )}
       </div>
       {error && (
-        <p id={errorId} className="mt-1.5 mb-0 text-[13px] text-danger" role="alert">
+        <p id={errorId} className="mt-1.5 mb-0 text-[13px] text-danger-ink" role="alert">
           {error}
         </p>
       )}

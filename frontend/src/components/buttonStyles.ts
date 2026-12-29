@@ -19,7 +19,7 @@ export const BUTTON_OUTLINE = `${BUTTON_BASE} border-line-strong bg-white text-i
  * 枠だけの、赤い文字のボタン（フォロー中にマウスを置いたときの「フォローをやめる」。R-701）。
  * BUTTON_OUTLINE に赤の色を足すと、色の決まりがぶつかって黒のままになるので、別に持つ
  */
-export const BUTTON_UNFOLLOW = `${BUTTON_BASE} border-[#fdc9ce] bg-[#fff4f5] text-danger`
+export const BUTTON_UNFOLLOW = `${BUTTON_BASE} border-[#fdc9ce] bg-[#fff4f5] text-danger-ink`
 
 /** 赤いボタン（削除する・捨てる） */
 export const BUTTON_DANGER = `${BUTTON_BASE} border-transparent bg-danger text-white enabled:hover:bg-[#dc1e29]`

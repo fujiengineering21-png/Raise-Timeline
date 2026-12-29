@@ -1,8 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { fail, ok, taro } from '../../test/fixtures'
+import { makeGate } from '../../test/gate'
+import { refreshSucceeds } from '../../test/handlers'
 import { myProfile, openPage, serveProfiles, serveUserPosts } from '../../test/profile'
+import { renderApp, renderBrowserApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import { SAVE_FAILED } from './ProfileEditPage'
 
@@ -13,21 +17,38 @@ const nameInput = () => screen.getByRole('textbox', { name: '表示名' })
 const bioInput = () => screen.getByRole('textbox', { name: '自己紹介' })
 const location = () => screen.getByTestId('location')
 
-/** PUT /api/users/me の作り物。届いた中身を覚える */
-function serveUpdate(answer: (body: { displayName: string; bio: string }) => Response) {
+/** PUT /api/users/me の作り物。届いた中身を覚える。wait を渡すと、その間は返事を止める */
+function serveUpdate(
+  answer: (body: { displayName: string; bio: string }) => Response,
+  wait?: Promise<void>,
+) {
   const bodies: { displayName: string; bio: string }[] = []
   server.use(
     http.put('/api/users/me', async ({ request }) => {
       const body = (await request.json()) as { displayName: string; bio: string }
       bodies.push(body)
+      await wait
       return answer(body)
     }),
   )
   return bodies
 }
 
+const saveOk = (body: { displayName: string; bio: string }) =>
+  HttpResponse.json(ok({ ...taro, ...body }))
+
+/** 欄が入力できるようになる（サーバーから今の値を読み終わる）まで待つ */
+async function waitForForm() {
+  await waitFor(() => expect(nameInput()).toBeEnabled(), { timeout: 5000 })
+}
+
+/** 編集の画面を開き、今の値を読み終わるまで待つ。サーバーの値は、ログインした人と同じ */
 async function openEdit() {
-  return openPage('/settings/profile', 'プロフィールを編集')
+  serveProfiles({ taro: myProfile() })
+  serveUserPosts([])
+  const user = await openPage('/settings/profile', 'プロフィールを編集')
+  await waitForForm()
+  return user
 }
 
 describe('S-08 編集：最初の見た目', () => {
@@ -207,5 +228,156 @@ describe('S-08 編集：直したまま離れるとき（画面設計 3.9）', (
     const after = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(after)
     expect(after.defaultPrevented).toBe(true)
+  })
+})
+
+describe('S-08 編集：保存を送っている間（H1）', () => {
+  it('送っている間は、入力できない。返事が来たら移る', async () => {
+    const gate = makeGate()
+    serveUpdate(saveOk, gate.wait)
+    const user = await openEdit()
+
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(saveButton())
+
+    await waitFor(() => expect(bioInput()).toBeDisabled())
+    expect(nameInput()).toBeDisabled()
+    expect(saveButton()).toBeDisabled()
+
+    gate.open()
+    await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
+  })
+
+  it('送っている間に別の画面へ移ったら、聞かずに移り、保存が終わっても画面を動かさない', async () => {
+    const gate = makeGate()
+    const bodies = serveUpdate(saveOk, gate.wait)
+    const user = await openEdit()
+
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(saveButton())
+    await waitFor(() => expect(bioInput()).toBeDisabled())
+
+    await user.click(screen.getByRole('link', { name: 'ホーム' }))
+    // 保存はもう送っているので、「変更を捨てますか？」は出さない
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+    expect(screen.queryByText('変更を捨てますか？')).toBeNull()
+
+    gate.open()
+    // 保存は終わる（知らせと左の名前）。でも、移った先の画面はそのまま
+    expect(await screen.findByText('プロフィールを保存しました')).toBeInTheDocument()
+    expect(bodies).toEqual([{ displayName: '太郎', bio: 'こんにちは' }])
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(location()).toHaveTextContent(/^\/$/)
+  })
+})
+
+describe('S-08 編集：開いたときに今の値を読む（M1）', () => {
+  it('ログインしたときの値ではなく、サーバーの今の値を入れる', async () => {
+    serveProfiles({
+      taro: myProfile({
+        user: { ...myProfile().user, displayName: '別のタブの名前', bio: '別のタブで直した' },
+      }),
+    })
+    serveUserPosts([])
+    await openPage('/settings/profile', 'プロフィールを編集')
+    await waitForForm()
+
+    expect(nameInput()).toHaveValue('別のタブの名前')
+    expect(bioInput()).toHaveValue('別のタブで直した')
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('読み終わるまでは、入力できない', async () => {
+    const gate = makeGate()
+    server.use(
+      http.get('/api/users/taro', async () => {
+        await gate.wait
+        return HttpResponse.json(ok(myProfile()))
+      }),
+    )
+    await openPage('/settings/profile', 'プロフィールを編集')
+
+    expect(nameInput()).toBeDisabled()
+    expect(bioInput()).toBeDisabled()
+    expect(saveButton()).toBeDisabled()
+
+    gate.open()
+    await waitForForm()
+    expect(bioInput()).toBeEnabled()
+  })
+
+  it('読めなかったら知らせ、もう一度読み込める', async () => {
+    let fails = true
+    server.use(
+      http.get('/api/users/taro', () =>
+        fails
+          ? HttpResponse.json(fail('INTERNAL_ERROR', '不具合'), { status: 500 })
+          : HttpResponse.json(ok(myProfile())),
+      ),
+    )
+    const user = await openPage('/settings/profile', 'プロフィールを編集')
+
+    expect(await screen.findByText('プロフィールを読み込めませんでした')).toBeInTheDocument()
+    fails = false
+    await user.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    await waitForForm()
+    expect(nameInput()).toHaveValue('太郎')
+  })
+
+  it('入力を始めたあとは、読み直しが来ても入力を上書きしない', async () => {
+    const served = myProfile()
+    const { calls } = serveProfiles({ taro: served })
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    const { client } = renderApp('/settings/profile')
+    await waitForForm()
+
+    await user.type(bioInput(), 'こんにちは')
+    served.user = { ...served.user, displayName: '読み直しの名前', bio: '読み直しの自己紹介' }
+    const before = calls.length
+    await act(() => client.invalidateQueries({ queryKey: ['profile'] }))
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before))
+
+    expect(nameInput()).toHaveValue('太郎')
+    expect(bioInput()).toHaveValue('こんにちは')
+  })
+})
+
+describe('S-08 編集：保存したあとの「戻る」（M2）', () => {
+  it('プロフィールから来たら、保存のあと元のプロフィールへ戻り、「戻る」で編集へ戻らない', async () => {
+    serveUpdate(saveOk)
+    serveProfiles({ taro: myProfile() })
+    serveUserPosts([])
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    renderApp(['/', '/users/taro'])
+    await user.click(
+      await screen.findByRole('link', { name: 'プロフィールを編集' }, { timeout: 5000 }),
+    )
+    await waitForForm()
+
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(saveButton())
+    await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
+
+    await user.click(await screen.findByRole('button', { name: '戻る' }))
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  })
+
+  it('住所を直接開いて保存しても、プロフィールの「戻る」で編集へ戻らず、アプリの外へも出ない', async () => {
+    serveUpdate(saveOk)
+    serveProfiles({ taro: myProfile() })
+    serveUserPosts([])
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    renderBrowserApp('/settings/profile')
+    await waitForForm()
+
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(saveButton())
+    await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
+
+    await user.click(await screen.findByRole('button', { name: '戻る' }))
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
   })
 })

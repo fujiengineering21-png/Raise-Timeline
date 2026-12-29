@@ -10,6 +10,12 @@
   --color-primary: #1d9bf0;
   --color-primary-dark: #1a8cd8;
   --color-danger: #f4212e;
+  /*
+   * 文字に使う赤と黄色。白い背景と 4.5:1 以上の差にする（WCAG AA。品質チェックの中1）。
+   * モックの赤（danger）は、文字には薄すぎるので、背景・枠・アイコンだけに使う
+   */
+  --color-danger-ink: #d0101c;
+  --color-warn-ink: #8a6100;
   --color-notice: #e8f5fd;
   --color-notice-ink: #0b5c94;
   --color-like: #f91880;

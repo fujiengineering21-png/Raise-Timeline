@@ -13,7 +13,7 @@ import { useFollowWish } from './followMutation'
 import type { Profile } from './profileApi'
 import { formatJoined } from './profileText'
 import { decreasePostCount, profileQueryOptions, userPostsQueryOptions } from './profileQuery'
-import { followListPath } from './userPath'
+import { EDIT_PROFILE_PATH, followListPath, FROM_PROFILE } from './userPath'
 import { UserNotFoundView } from './UserNotFoundView'
 
 interface CountLinkProps {
@@ -45,7 +45,11 @@ function ProfileHead({ profile }: { profile: Profile }) {
       <div className="flex items-end justify-between gap-3">
         <Avatar src={user.iconUrl} size="xl" />
         {profile.isMe ? (
-          <Link to="/settings/profile" className={`${BUTTON_OUTLINE} no-underline`}>
+          <Link
+            to={EDIT_PROFILE_PATH}
+            state={FROM_PROFILE}
+            className={`${BUTTON_OUTLINE} no-underline`}
+          >
             プロフィールを編集
           </Link>
         ) : (

@@ -26,5 +26,7 @@ afterEach(() => {
   localStorage.clear()
   resetIntersectionObservers()
   vi.unstubAllGlobals()
+  // ブラウザの履歴の印（renderBrowserApp が使う）を、次のテストへ持ち越さない
+  window.history.replaceState(null, '', '/')
 })
 afterAll(() => server.close())

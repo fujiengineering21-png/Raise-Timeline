@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { canGoBackInApp } from './backNavigation'
 import { ICON_BUTTON } from './buttonStyles'
 import { Icon } from './icons'
 
@@ -25,7 +26,7 @@ const BACK_CLASS = `${ICON_BUTTON} text-ink`
 export function BackHeader({ title, sub, backTo, action, children }: BackHeaderProps) {
   const navigate = useNavigate()
   const location = useLocation()
-  const goBack = () => void (location.key === 'default' ? navigate('/') : navigate(-1))
+  const goBack = () => void (canGoBackInApp(location) ? navigate(-1) : navigate('/'))
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-white/90 backdrop-blur-md">
       <div className="flex items-center gap-6 px-4 py-1.5">
