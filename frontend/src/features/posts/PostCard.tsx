@@ -15,6 +15,13 @@ interface PostCardProps {
   onDelete: (post: Post) => void
   /** 投稿詳細（S-04）で大きく出す。本文を大きくし、日時をすべて本文の下に出す */
   detail?: boolean
+  /** 投稿を読んだ回の番号。いいねのボタンが、読み直したときにそろえ直すために使う */
+  likeSyncKey?: number
+  /**
+   * 吹き出しを押したとき。渡すと、詳細へ移らずにこれを呼ぶ（詳細の画面で、入力欄へ移す）。
+   * 渡さなければ、詳細のコメントの入力欄へのリンクとして移る
+   */
+  onCommentClick?: () => void
 }
 
 /** 押しても詳細へ移らない所（ボタン・リンク・メニュー） */
@@ -28,9 +35,26 @@ const OWN_ACTIONS = 'button, a, [role="menu"]'
  * - 名前・アイコン（S-07）は、その画面を作るまで押せない
  * - 自分の投稿だけ「…」メニュー（R-312）
  */
-export function PostCard({ post, onEdit, onDelete, detail = false }: PostCardProps) {
+export function PostCard({
+  post,
+  onEdit,
+  onDelete,
+  detail = false,
+  likeSyncKey,
+  onCommentClick,
+}: PostCardProps) {
   const navigate = useNavigate()
   const { author } = post
+
+  const clickComment = (event: MouseEvent<HTMLAnchorElement>) => {
+    // 新しいタブで開く（Ctrl・⌘ など）ときは、ふつうのリンクのままにする
+    const newTab = event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0
+    if (onCommentClick && !newTab) {
+      // 同じ画面の住所を積み重ねない（「戻る」1回で前の画面へ戻れるように。レビュー L5）
+      event.preventDefault()
+      onCommentClick()
+    }
+  }
 
   const openDetail = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element
@@ -92,12 +116,13 @@ export function PostCard({ post, onEdit, onDelete, detail = false }: PostCardPro
           <Link
             to={`${postPath(post.id)}?focus=comment`}
             aria-label={`コメント ${post.commentCount}件`}
+            onClick={clickComment}
             className="-ml-1.5 inline-flex items-center gap-1.5 rounded-full px-1.5 py-1 text-[13px] text-muted no-underline hover:bg-notice hover:text-primary"
           >
             <Icon name="comment" />
             <span aria-hidden="true">{formatCount(post.commentCount)}</span>
           </Link>
-          <LikeButton post={post} />
+          <LikeButton post={post} syncKey={likeSyncKey} />
         </div>
       </div>
     </article>

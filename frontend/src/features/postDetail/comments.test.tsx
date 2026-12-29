@@ -193,6 +193,39 @@ describe('コメントを書く（R-506）', () => {
     expect(screen.getAllByText('書いたコメント')).toHaveLength(1)
   })
 
+  it('一覧を読んでいる最中に書いたら、読み直して、書いたコメントも出す（レビュー L6）', async () => {
+    servePost(makePost(1, { commentCount: 1 }))
+    const comments = [makeComment(1)]
+    // 最初の読み込みは、書く前の中身のまま止める（書いたコメントが入っていない）
+    const gate = makeGate()
+    let reads = 0
+    server.use(
+      http.get('/api/posts/1/comments', async () => {
+        reads += 1
+        const items = [...comments]
+        if (reads === 1) {
+          await gate.wait
+        }
+        return HttpResponse.json(ok({ items, nextCursor: null }))
+      }),
+    )
+    serveCreate(() => {
+      comments.push(myComment(2, { body: '書いたコメント' }))
+      return created(2, '書いたコメント', 2)()
+    })
+    const user = await openDetail()
+    await screen.findByText('投稿1')
+
+    await user.type(commentInput(), '書いたコメント')
+    await user.click(replyButton())
+    await screen.findByText('コメントしました')
+    gate.open()
+
+    expect(await screen.findByText('書いたコメント')).toBeInTheDocument()
+    expect(screen.getByText('コメント1')).toBeInTheDocument()
+    expect(screen.getAllByText('書いたコメント')).toHaveLength(1)
+  })
+
   it('281字は「返信する」を押せない。280字なら押せる（AC-504）', async () => {
     servePost(makePost(1))
     serveComments([])

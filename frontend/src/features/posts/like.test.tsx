@@ -9,12 +9,18 @@ import { makeGate } from '../../test/gate'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import { openHome, serveTimeline } from '../../test/timeline'
+import { LIKE_FAILED } from './LikeButton'
 import type { LikeResult } from './postApi'
 
 // 機能定義書 04（いいね）：R-401〜R-405・6章
 
 const likeButton = () =>
   within(screen.getByRole('article')).getByRole('button', { name: /^いいね/ })
+
+/** 返事を処理しきるまで少し待つ（「出ないこと」「送らないこと」を確かめる前に） */
+async function settle() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+}
 
 /** いいねの返事の作り物。answer の順に返す（足りなければ最後のものを使う） */
 function serveLike(answers: (() => Promise<Response> | Response)[]) {
@@ -71,30 +77,132 @@ describe('いいね（R-401〜R-405）', () => {
     await user.click(likeButton())
     await waitFor(() => expect(likeButton()).toHaveAccessibleName('いいね 7件'))
   })
+})
 
-  it('連打しても、最後に押した分の返事で見た目を決める', async () => {
-    const first = makeGate()
-    serveTimeline([makePost(1)])
-    serveLike([
+describe('返事を待っている間に押し直したとき（R-405）', () => {
+  /** 1回目の返事だけ、gate が開くまで止める */
+  function serveFirstHeld(first: () => Response, rest: (() => Response)[] = []) {
+    const gate = makeGate()
+    const calls = serveLike([
       async () => {
-        await first.wait
-        return HttpResponse.error()
+        await gate.wait
+        return first()
       },
-      liked({ liked: false, likeCount: 0 }),
-      liked({ liked: true, likeCount: 1 }),
+      ...rest,
+    ])
+    return { gate, calls }
+  }
+
+  async function clickTimes(user: Awaited<ReturnType<typeof openHome>>, times: number) {
+    for (let index = 0; index < times; index += 1) {
+      await user.click(likeButton())
+    }
+  }
+
+  it('送るのは1つずつ。最後の状態が返事と同じなら、続けて送らない', async () => {
+    serveTimeline([makePost(1)])
+    const like = serveFirstHeld(liked({ liked: true, likeCount: 1 }))
+    const user = await openHome()
+    await screen.findByText('投稿1')
+
+    // いいね → 取り消し → いいね。見た目は押すたびに変わるが、送るのは最初の1つだけ
+    await clickTimes(user, 3)
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'true')
+    expect(likeButton()).toHaveAccessibleName('いいね 1件')
+    await settle()
+    expect(like.calls).toEqual(['POST'])
+
+    like.gate.open()
+    await waitFor(() => expect(likeButton()).toHaveAccessibleName('いいね 1件'))
+    await settle()
+    expect(like.calls).toEqual(['POST'])
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('返事が届いたとき、最後の状態と違えば、そのあとで次を送る', async () => {
+    serveTimeline([makePost(1, { likeCount: 4 })])
+    const like = serveFirstHeld(liked({ liked: true, likeCount: 6 }), [
+      liked({ liked: false, likeCount: 5 }),
     ])
     const user = await openHome()
     await screen.findByText('投稿1')
 
-    await user.click(likeButton())
-    await user.click(likeButton())
+    await clickTimes(user, 2)
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
+    expect(likeButton()).toHaveAccessibleName('いいね 4件')
+    await settle()
+    // 取り消しは、いいねの返事が来るまで送らない（追い越して、サーバーとずれないように）
+    expect(like.calls).toEqual(['POST'])
+
+    like.gate.open()
+    await waitFor(() => expect(like.calls).toEqual(['POST', 'DELETE']))
+    await waitFor(() => expect(likeButton()).toHaveAccessibleName('いいね 5件'))
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('待っていた分が失敗し、最後の状態に届かないときは、確かめられた値に戻して知らせる', async () => {
+    serveTimeline([makePost(1)])
+    const like = serveFirstHeld(() => HttpResponse.error())
+    const user = await openHome()
+    await screen.findByText('投稿1')
+
+    await clickTimes(user, 3)
+    like.gate.open()
+    expect(await screen.findByText(LIKE_FAILED)).toBeInTheDocument()
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
+    expect(likeButton()).toHaveAccessibleName('いいね 0件')
+    await settle()
+    expect(like.calls).toEqual(['POST'])
+  })
+
+  it('待っていた分が失敗しても、最後の状態がもとの値と同じなら、知らせない', async () => {
+    serveTimeline([makePost(1)])
+    const like = serveFirstHeld(() => HttpResponse.error())
+    const user = await openHome()
+    await screen.findByText('投稿1')
+
+    await clickTimes(user, 2)
+    like.gate.open()
+    await waitFor(() => expect(like.calls).toEqual(['POST']))
+    await settle()
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
+    expect(likeButton()).toHaveAccessibleName('いいね 0件')
+    expect(screen.queryByText(LIKE_FAILED)).toBeNull()
+    expect(like.calls).toEqual(['POST'])
+  })
+
+  it('続けて送った分が失敗したら、その前の返事の値に戻して知らせる', async () => {
+    serveTimeline([makePost(1, { likeCount: 2 })])
+    const like = serveFirstHeld(liked({ liked: true, likeCount: 3 }), [
+      () => HttpResponse.json(fail('INTERNAL_ERROR', '不具合'), { status: 500 }),
+    ])
+    const user = await openHome()
+    await screen.findByText('投稿1')
+
+    await clickTimes(user, 2)
+    like.gate.open()
+    expect(await screen.findByText(LIKE_FAILED)).toBeInTheDocument()
+    expect(like.calls).toEqual(['POST', 'DELETE'])
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'true')
+    expect(likeButton()).toHaveAccessibleName('いいね 3件')
+  })
+})
+
+describe('読み直したとき（2026-12-29 のレビュー L2）', () => {
+  it('読み直した値が前と同じでも、ハートと数をその値にそろえる', async () => {
+    // サーバーでは、ほかのタブで取り消されて 0件に戻っている（読み直すと、開いたときと同じ値が届く）
+    serveTimeline([makePost(1)])
+    serveLike([liked({ liked: true, likeCount: 1 })])
+    const user = await openHome()
+    await screen.findByText('投稿1')
     await user.click(likeButton())
     await waitFor(() => expect(likeButton()).toHaveAccessibleName('いいね 1件'))
-    // 先に押した分が失敗しても、あとで押した分があるので、戻さず、知らせない
-    first.open()
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
-    expect(likeButton()).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByText('いいねできませんでした。もう一度お試しください')).toBeNull()
+    await settle()
+
+    // 選んでいるタブの押し直しで、最新を読み直す（R-207）
+    await user.click(screen.getByRole('tab', { name: 'すべて' }))
+    await waitFor(() => expect(likeButton()).toHaveAccessibleName('いいね 0件'))
+    expect(likeButton()).toHaveAttribute('aria-pressed', 'false')
   })
 })
 

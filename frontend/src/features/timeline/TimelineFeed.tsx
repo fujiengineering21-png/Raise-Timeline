@@ -51,6 +51,9 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
   const [deleting, setDeleting] = useState<Post | null>(null)
   const { data, isPending, isError, hasNextPage, isFetchingNextPage, isFetchNextPageError } = query
   const posts = feedPosts(data)
+  // 最初の20件を読み直す（読み直し・人の切り替え）と変わる。続きを読んだだけでは変わらない
+  // （続きは新しいカードとして出るので、そろえ直す必要がない）
+  const likeSyncKey = data?.pages[0]?.loadedAt
 
   const loadMore = () => {
     if (hasNextPage && !isFetchingNextPage) {
@@ -94,7 +97,13 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
         <EmptyMessage tab={tab} />
       ) : (
         posts.map((post) => (
-          <PostCard key={post.id} post={post} onEdit={setEditing} onDelete={setDeleting} />
+          <PostCard
+            key={post.id}
+            post={post}
+            likeSyncKey={likeSyncKey}
+            onEdit={setEditing}
+            onDelete={setDeleting}
+          />
         ))
       )}
       {isFetchingNextPage && <Spinner />}

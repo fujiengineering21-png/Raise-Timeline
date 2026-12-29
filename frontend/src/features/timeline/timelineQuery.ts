@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { getCurrentUserId } from '../../api/client'
+import { nextLoadStamp } from '../posts/loadStamp'
 import { fetchTimeline, type Post, type TimelinePage, type TimelineTab } from '../posts/postApi'
 
 /** 一覧の1回分。最初の回だけ、読んだときのいちばん上の ID を覚える（お知らせの since） */
@@ -9,6 +10,8 @@ export interface FeedPage extends TimelinePage {
    * 自分の投稿を上に足しても変えない（足した投稿の ID で聞くと、その間のほかの人の投稿を見落とすため）
    */
   sinceId: number | null
+  /** サーバーから読んだ回の番号（loadStamp）。一覧を書き換えただけでは変わらない */
+  loadedAt: number
 }
 
 export type Feed = InfiniteData<FeedPage>
@@ -20,7 +23,7 @@ export function timelineKey(tab: TimelineTab) {
 /** 最初の20件を読む。読んだときのいちばん上の ID を覚える（0件なら 0） */
 export async function fetchFirstPage(tab: TimelineTab): Promise<FeedPage> {
   const page = await fetchTimeline(tab, null)
-  return { ...page, sinceId: page.items[0]?.id ?? 0 }
+  return { ...page, sinceId: page.items[0]?.id ?? 0, loadedAt: nextLoadStamp() }
 }
 
 /**
@@ -34,7 +37,7 @@ export function timelineQueryOptions(tab: TimelineTab) {
     queryFn: async ({ pageParam }): Promise<FeedPage> =>
       pageParam === null
         ? fetchFirstPage(tab)
-        : { ...(await fetchTimeline(tab, pageParam)), sinceId: null },
+        : { ...(await fetchTimeline(tab, pageParam)), sinceId: null, loadedAt: nextLoadStamp() },
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     staleTime: Infinity,

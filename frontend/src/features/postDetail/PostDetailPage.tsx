@@ -10,11 +10,18 @@ import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { Composer, type ComposerHandle } from '../posts/Composer'
 import { EditPostModal } from '../posts/EditPostModal'
-import { deletePost, type Post } from '../posts/postApi'
+import { deletePost } from '../posts/postApi'
 import { PostCard } from '../posts/PostCard'
+import { removePost } from '../timeline/timelineQuery'
 import { createComment } from './commentApi'
 import { CommentList } from './CommentList'
-import { appendComment, postQueryOptions, setCommentCount, setPost } from './postDetailQuery'
+import {
+  appendComment,
+  postQueryOptions,
+  setCommentCount,
+  setPost,
+  type LoadedPost,
+} from './postDetailQuery'
 
 /** ない投稿を開いたときの文（03 の6章・モック） */
 export const POST_NOT_FOUND = 'この投稿は見つかりません。削除された可能性があります'
@@ -64,7 +71,7 @@ function NotFoundView() {
 }
 
 interface DetailProps {
-  post: Post
+  post: LoadedPost
 }
 
 /** 投稿・コメントの入力欄・コメントの一覧（画面設計 3.5） */
@@ -85,9 +92,30 @@ function Detail({ post }: DetailProps) {
     }
   }, [focusComment])
 
-  // 投稿が消えた（自分で消した・もうなかった）ら、タイムラインへ戻って知らせる（R-310）
+  // この画面を見ているか。消している途中に離れたら、あとから移さない（2026-12-29 のレビュー L3）
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
+
+  /**
+   * 投稿が消えた（自分で消した・もうなかった）ら、タイムラインへ戻って知らせる（R-310）。
+   * - 一覧からも外す。消している途中にタイムラインへ戻っていても、消した投稿を残さない
+   * - 途中で別の人に替わっていたら、何もしない（次の人を移さない・知らせない）
+   * - 途中でこの画面を離れていたら、移さない（今いる画面を勝手に替えない）
+   * 「…」は自分の投稿にだけ出るので、書いた人が今の人かで、替わったかが分かる
+   */
   const leave = (message: string) => {
-    void navigate('/', { replace: true })
+    if (post.author.id !== getCurrentUserId()) {
+      return
+    }
+    void removePost(queryClient, post.id)
+    if (shown.current) {
+      void navigate('/', { replace: true })
+    }
     showToast(message)
   }
 
@@ -117,7 +145,7 @@ function Detail({ post }: DetailProps) {
       return
     }
     setCommentCount(queryClient, post.id, commentCount)
-    appendComment(queryClient, post.id, comment)
+    void appendComment(queryClient, post.id, comment)
     showToast('コメントしました')
   }
 
@@ -126,6 +154,8 @@ function Detail({ post }: DetailProps) {
       <PostCard
         post={post}
         detail
+        likeSyncKey={post.loadedAt}
+        onCommentClick={() => composerRef.current?.focus()}
         onEdit={() => setEditing(true)}
         onDelete={() => setDeleting(true)}
       />

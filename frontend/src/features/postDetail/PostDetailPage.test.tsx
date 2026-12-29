@@ -37,6 +37,31 @@ describe('S-04 投稿詳細：見せ方', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: '返信を書く' })).toHaveFocus())
   })
 
+  it('詳細で吹き出しを押すと、住所を変えずに、何度でも入力欄に移る（レビュー L5）', async () => {
+    serveTimeline([makePost(1)])
+    servePost(makePost(1))
+    serveComments([])
+    const user = await openHome()
+    await user.click(await screen.findByText('投稿1'))
+    await screen.findByRole('heading', { name: '投稿' })
+    const input = screen.getByRole('textbox', { name: '返信を書く' })
+    const bubble = () => within(postCard()).getByRole('link', { name: 'コメント 0件' })
+
+    await user.click(bubble())
+    expect(input).toHaveFocus()
+    expect(location()).toHaveTextContent(/^\/posts\/1$/)
+
+    // 入力欄から離れて、もう一度押しても移る
+    await user.click(screen.getByRole('heading', { name: 'コメント' }))
+    expect(input).not.toHaveFocus()
+    await user.click(bubble())
+    expect(input).toHaveFocus()
+
+    // 住所を積み重ねていないので、「戻る」1回でタイムラインへ戻る
+    await user.click(screen.getByRole('button', { name: '戻る' }))
+    expect(location()).toHaveTextContent(/^\/$/)
+  })
+
   it('枠を押しても、どこへも移らない', async () => {
     servePost(makePost(1))
     serveComments([])
