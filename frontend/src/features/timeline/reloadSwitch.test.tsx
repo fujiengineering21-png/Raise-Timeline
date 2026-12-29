@@ -6,6 +6,7 @@ import { refreshSession } from '../../api/client'
 import { ACCOUNT_SWITCHED } from '../../lib/messages'
 import { authResponse, jiro, makePost, myPost, ok, taro } from '../../test/fixtures'
 import { makeGate } from '../../test/gate'
+import { intersectAll } from '../../test/intersection'
 import { renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import {
@@ -269,5 +270,48 @@ describe('読み直しの途中でタブを替えたとき（HIGH-2・MEDIUM-1�
     await waitFor(() => expect(held.calls).toHaveLength(4))
     expect(held.calls[3]?.get('tab')).toBe('following')
     held.release()
+  })
+})
+
+describe('続きを読んでいる最中に押し直して、タブを替えたとき（#12 の P7）', () => {
+  it('「すべて」の読み直しが失敗しても、「フォロー中」の画面に知らせない', async () => {
+    const nextPage = makeGate()
+    const reloadGate = makeGate()
+    let reloads = 0
+    let nextPageStarted = false
+    server.use(
+      http.get('/api/timeline', async ({ request }) => {
+        const params = new URL(request.url).searchParams
+        if (params.get('tab') === 'following') {
+          return HttpResponse.json(
+            ok({ items: [makePost(100, { body: 'フォロー中の投稿' })], nextCursor: null }),
+          )
+        }
+        if (params.get('cursor') !== null) {
+          nextPageStarted = true
+          await nextPage.wait
+          return HttpResponse.json(ok({ items: postsDesc(5), nextCursor: null }))
+        }
+        if (++reloads === 2) {
+          await reloadGate.wait
+          return HttpResponse.error()
+        }
+        return HttpResponse.json(ok({ items: postsDesc(25).slice(0, 20), nextCursor: 6 }))
+      }),
+    )
+    const user = await openHome()
+    await screen.findByText('投稿25')
+
+    act(() => intersectAll())
+    await waitFor(() => expect(nextPageStarted).toBe(true))
+    await user.click(tab('すべて'))
+    await waitFor(() => expect(reloads).toBe(2))
+    await user.click(tab('フォロー中'))
+    await screen.findByText('フォロー中の投稿')
+    reloadGate.open()
+    await settle()
+
+    expect(screen.queryByText(RELOAD_FAILED)).toBeNull()
+    nextPage.open()
   })
 })
