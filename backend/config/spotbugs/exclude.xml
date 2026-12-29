@@ -4,9 +4,10 @@
     <!--
       Spring が渡す部品（サービスなど）を、そのままフィールドに持つのは、Spring の標準の書き方。
       複写はできないし、する必要もないので、部品を受け取るクラスに限って外す。
+      Lookup（UserLookup）も、Mapper を受け取って探すだけの Spring の部品なので、同じ扱いにする（2026-12-29）。
     -->
     <Match>
         <Bug pattern="EI_EXPOSE_REP2"/>
-        <Class name="~com\.raisetimeline\..*\.(.*Controller|.*Service|.*Config|.*Handler)"/>
+        <Class name="~com\.raisetimeline\..*\.(.*Controller|.*Service|.*Config|.*Handler|.*Lookup)"/>
     </Match>
 </FindBugsFilter>

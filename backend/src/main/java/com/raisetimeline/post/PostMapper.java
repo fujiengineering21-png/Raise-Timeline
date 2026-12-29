@@ -11,20 +11,29 @@ import org.apache.ibatis.annotations.Param;
 public interface PostMapper {
 
     /**
-     * タイムラインを新しい順に読む（R-201・R-202・R-205）。likedByMe も同じ SQL で読む（DB設計 4.3）。
+     * 投稿を新しい順に読む（R-201・R-202・R-205・R-602）。likedByMe も同じ SQL で読む（DB設計 4.3）。
      *
-     * @param ownOnly true なら、viewerId の人の投稿だけ（「フォロー中」。フォローの回に、フォローした人を足す）
+     * @param following true なら、viewerId の人と、その人がフォローしている人の投稿だけ（「フォロー中」）
+     * @param authorId null でなければ、この人の投稿だけ（プロフィールの投稿の一覧）
      * @param cursor この ID より古いものを読む。null なら最新から
      * @param limit 読む件数。続きがあるかを知るため、画面に出す数より1つ多く読む
      */
     List<PostRow> findTimeline(
             @Param("viewerId") long viewerId,
-            @Param("ownOnly") boolean ownOnly,
+            @Param("following") boolean following,
+            @Param("authorId") Long authorId,
             @Param("cursor") Long cursor,
             @Param("limit") int limit);
 
-    /** since より新しい、excludeUserId 以外の人の投稿があるか。数えずに、1件見つかったら止める。 */
-    boolean existsNewer(@Param("since") long since, @Param("excludeUserId") long excludeUserId);
+    /**
+     * since より新しい、viewerId 以外の人の投稿があるか。数えずに、1件見つかったら止める。
+     *
+     * @param following true なら、viewerId の人がフォローしている人の投稿だけを見る（「フォロー中」）
+     */
+    boolean existsNewer(
+            @Param("since") long since,
+            @Param("viewerId") long viewerId,
+            @Param("following") boolean following);
 
     /** 投稿を足して、できた ID を返す。 */
     long insert(@Param("userId") long userId, @Param("body") String body);

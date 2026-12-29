@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- プロフィールの SQL。値は必ず #{} で入れる（N-16） -->
+<mapper namespace="com.raisetimeline.profile.ProfileMapper">
+
+    <resultMap id="profileRowMap" type="com.raisetimeline.profile.ProfileRow">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="handle" javaType="String"/>
+            <arg column="display_name" javaType="String"/>
+            <arg column="bio" javaType="String"/>
+            <arg column="icon_key" javaType="String"/>
+            <arg column="created_at" javaType="java.time.Instant"/>
+            <arg column="following_count" javaType="_long"/>
+            <arg column="follower_count" javaType="_long"/>
+            <arg column="post_count" javaType="_long"/>
+            <arg column="following_by_me" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <!--
+      1人分を、1回の SQL で読む（DB設計 4.8）。数は保存せず、副問い合わせで数える（DB設計 1.4）。
+      - フォロー数は (follower_id, id DESC)、フォロワー数は (followee_id, id DESC)、投稿の数は posts の (user_id, id DESC) の索引で数える
+      - 「見ている人がフォローしているか」は EXISTS。(follower_id, followee_id) の重複不可の索引で、1行だけ見る
+    -->
+    <select id="findByHandle" resultMap="profileRowMap">
+        SELECT u.id, u.handle, u.display_name, u.bio, u.icon_key, u.created_at,
+               (SELECT count(*) FROM follows f WHERE f.follower_id = u.id) AS following_count,
+               (SELECT count(*) FROM follows f WHERE f.followee_id = u.id) AS follower_count,
+               (SELECT count(*) FROM posts p WHERE p.user_id = u.id) AS post_count,
+               EXISTS (
+                   SELECT 1 FROM follows f
+                   WHERE f.follower_id = #{viewerId} AND f.followee_id = u.id
+               ) AS following_by_me
+        FROM users u
+        WHERE u.handle = #{handle}
+    </select>
+</mapper>

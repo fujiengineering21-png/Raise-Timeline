@@ -229,7 +229,7 @@ class PostIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("「すべて」は全員の投稿、「フォロー中」は今は自分の投稿だけ。mine は自分の投稿だけ true")
+    @DisplayName("「すべて」は全員の投稿。mine は自分の投稿だけ true")
     void tabsAndMine() throws Exception {
         String taro = signup("taro");
         String hanako = signup("hanako");
@@ -245,6 +245,62 @@ class PostIntegrationTest extends DatabaseIntegrationTest {
         timeline(taro, "?tab=following")
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].id").value(taroPost));
+    }
+
+    private void follow(String follower, String followee) {
+        jdbc.update(
+                "INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)",
+                userId(follower),
+                userId(followee));
+    }
+
+    @Test
+    @DisplayName("AC-202・AC-203・AC-704：「フォロー中」は、フォローした人と自分の投稿だけ")
+    void followingTabShowsFolloweesAndSelf() throws Exception {
+        String taro = signup("taro");
+        String hanako = signup("hanako");
+        String jiro = signup("jiro");
+        long taroPost = createPost(taro);
+        long hanakoPost = createPost(hanako);
+        createPost(jiro);
+        follow("taro", "hanako");
+        follow("jiro", "taro");
+
+        timeline(taro, "?tab=following")
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(hanakoPost))
+                .andExpect(jsonPath("$.data.items[1].id").value(taroPost));
+    }
+
+    @Test
+    @DisplayName("R-710：フォローをやめると、その人の投稿は「フォロー中」に出なくなる")
+    void unfollowRemovesFromFollowingTab() throws Exception {
+        String taro = signup("taro");
+        String hanako = signup("hanako");
+        createPost(hanako);
+        follow("taro", "hanako");
+        timeline(taro, "?tab=following").andExpect(jsonPath("$.data.items.length()").value(1));
+
+        jdbc.update("DELETE FROM follows");
+        timeline(taro, "?tab=following").andExpect(jsonPath("$.data.items.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("「フォロー中」も20件ずつ。続きは cursor で読む")
+    void followingTabPages() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        signup("jiro");
+        insertPosts(userId("hanako"), 15);
+        insertPosts(userId("jiro"), 15);
+        insertPosts(userId("taro"), 10);
+        follow("taro", "hanako");
+
+        ResultActions first = timeline(taro, "?tab=following").andExpect(status().isOk());
+        assertThat(ids(first)).hasSize(20);
+        ResultActions second = timeline(taro, "?tab=following&cursor=" + nextCursor(first));
+        assertThat(ids(second)).hasSize(5);
+        assertThat(nextCursor(second)).isNull();
     }
 
     @Test
@@ -321,11 +377,25 @@ class PostIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
-    @DisplayName("「フォロー中」は今は自分の投稿だけなので、知らせない")
-    void hasNewFollowingIsFalse() throws Exception {
+    @DisplayName("「フォロー中」のお知らせは、フォローした人の新しい投稿だけ（自分とほかの人は数えない）")
+    void hasNewFollowingOnlyCountsFollowees() throws Exception {
         String taro = signup("taro");
-        createPost(signup("hanako"));
-        hasNew(taro, "?tab=following&since=0").andExpect(jsonPath("$.data.hasNew").value(false));
+        String hanako = signup("hanako");
+        String jiro = signup("jiro");
+        follow("taro", "hanako");
+        long top = createPost(taro);
+
+        createPost(taro);
+        createPost(jiro);
+        hasNew(taro, "?tab=following&since=" + top)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hasNew").value(false));
+        hasNew(taro, "?tab=all&since=" + top).andExpect(jsonPath("$.data.hasNew").value(true));
+
+        createPost(hanako);
+        hasNew(taro, "?tab=following&since=" + top)
+                .andExpect(jsonPath("$.data.hasNew").value(true));
+        hasNew(taro, "?tab=following&since=0").andExpect(jsonPath("$.data.hasNew").value(true));
     }
 
     @ParameterizedTest

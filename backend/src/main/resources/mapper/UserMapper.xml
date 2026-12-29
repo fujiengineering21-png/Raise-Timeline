@@ -48,6 +48,17 @@
         SELECT EXISTS (SELECT 1 FROM users WHERE handle = #{handle})
     </select>
 
+    <select id="findIdByHandle" resultType="java.lang.Long">
+        SELECT id FROM users WHERE handle = #{handle}
+    </select>
+
+    <!-- 本人の行だけを直す（WHERE id = ログインした人）。直したあとの行をそのまま返す（RETURNING） -->
+    <select id="updateProfile" resultMap="userMap" flushCache="true" useCache="false">
+        UPDATE users SET display_name = #{displayName}, bio = #{bio}, updated_at = #{now}
+        WHERE id = #{id}
+        RETURNING <include refid="columns"/>
+    </select>
+
     <!--
       パスワードを比べる前に、試す1回ぶんを数える。止めている行は WHERE で外れるので、何も変わらず 0 件になる。
       右側の locked_until と failed_login_count は、どれも書き換える前の値。

@@ -39,26 +39,43 @@
     </sql>
 
     <!--
+      「フォロー中」に出す人：自分と、自分がフォローしている人（R-202・DB設計 4.2）。
+      フォローした人を1人ずつ読みに行かず、follows を副問い合わせにして、同じ SQL の中で絞る（N+1 問題を起こさない）。
+      副問い合わせは (follower_id, id DESC) の索引で読む
+    -->
+    <sql id="followingAuthors">
+        SELECT f.followee_id FROM follows f WHERE f.follower_id = #{viewerId}
+    </sql>
+
+    <!--
       新しい順（ID の大きい順）に読む。続きは「cursor より小さい ID」で読む（カーソル方式。R-205）。
       途中で新しい投稿が増えても、cursor より小さいものだけを見るので、同じ投稿が2回出ない。
-      「すべて」は主キーの索引、「フォロー中」は (user_id, id DESC) の索引を使う。
+      「すべて」は主キーの索引、その人の投稿（R-602）は (user_id, id DESC) の索引を使う。
       cursor がないときに条件ごと外すのは、「cursor IS NULL OR …」より速い計画を使わせるため
     -->
     <select id="findTimeline" resultMap="postRowMap">
         SELECT <include refid="postColumns"/>
         <include refid="postFrom"/>
         <where>
-            <if test="ownOnly">p.user_id = #{viewerId}</if>
+            <if test="following">
+                (p.user_id = #{viewerId} OR p.user_id IN (<include refid="followingAuthors"/>))
+            </if>
+            <if test="authorId != null">AND p.user_id = #{authorId}</if>
             <if test="cursor != null">AND p.id &lt; #{cursor}</if>
         </where>
         ORDER BY p.id DESC
         LIMIT #{limit}
     </select>
 
-    <!-- お知らせ用。EXISTS は1件見つかった所で止まるので、投稿が多くても数えるより軽い -->
+    <!--
+      お知らせ用。EXISTS は1件見つかった所で止まるので、投稿が多くても数えるより軽い。
+      「フォロー中」は、フォローした人の投稿だけを見る（自分の投稿は、もう画面に出ているので数えない）
+    -->
     <select id="existsNewer" resultType="boolean">
         SELECT EXISTS (
-            SELECT 1 FROM posts WHERE id &gt; #{since} AND user_id &lt;&gt; #{excludeUserId}
+            SELECT 1 FROM posts p
+            WHERE p.id &gt; #{since} AND p.user_id &lt;&gt; #{viewerId}
+            <if test="following">AND p.user_id IN (<include refid="followingAuthors"/>)</if>
         )
     </select>
 

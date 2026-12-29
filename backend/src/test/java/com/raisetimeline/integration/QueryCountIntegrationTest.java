@@ -122,4 +122,114 @@ class QueryCountIntegrationTest extends ApiIntegrationTest {
         long id = ((Number) JsonPath.read(body, "$.data.comment.id")).longValue();
         assertThat(sqlCountOf(HttpMethod.DELETE, "/api/comments/" + id, taro)).isEqualTo(2);
     }
+
+    /** follower が followee をフォローする（SQL で直接）。 */
+    private void insertFollow(long followerId, long followeeId) {
+        jdbc.update(
+                "INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)",
+                followerId,
+                followeeId);
+    }
+
+    /** count 人を登録して、hanako にフォローさせる。偶数番目の人は、taro もフォローする。 */
+    private void insertFollowees(int from, int count) throws Exception {
+        for (int i = from; i < from + count; i++) {
+            signup("user" + i);
+            insertFollow(userId("hanako"), userId("user" + i));
+            insertFollow(userId("user" + i), userId("hanako"));
+            if (i % 2 == 0) {
+                insertFollow(userId("taro"), userId("user" + i));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("フォロー中・フォロワーの一覧：3人でも20人でも、SQL は2回（人がいるか＋一覧）")
+    void followListsUseFixedQueries() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        insertFollowees(0, 3);
+
+        int fewFollowing = sqlCountOf(HttpMethod.GET, "/api/users/hanako/following", taro);
+        int fewFollowers = sqlCountOf(HttpMethod.GET, "/api/users/hanako/followers", taro);
+        insertFollowees(3, 17);
+        int manyFollowing = sqlCountOf(HttpMethod.GET, "/api/users/hanako/following", taro);
+        int manyFollowers = sqlCountOf(HttpMethod.GET, "/api/users/hanako/followers", taro);
+
+        assertThat(fewFollowing).isEqualTo(2);
+        assertThat(manyFollowing).isEqualTo(fewFollowing);
+        assertThat(fewFollowers).isEqualTo(2);
+        assertThat(manyFollowers).isEqualTo(fewFollowers);
+        // 20人とも、同じ1回の SQL で「taro がフォローしているか」が入っている（偶数番目だけ true）
+        List<Boolean> following =
+                read(
+                        call(HttpMethod.GET, "/api/users/hanako/following", taro),
+                        "$.data.items[*].isFollowing");
+        assertThat(following).hasSize(20);
+        assertThat(following.stream().filter(Boolean::booleanValue).count()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("プロフィール：フォローや投稿の数によらず、SQL は1回（数とフォロー中かも同じ SQL）")
+    void profileUsesOneQuery() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        insertFollowees(0, 5);
+        insertLikedPosts(userId("hanako"), userId("taro"), 5);
+
+        assertThat(sqlCountOf(HttpMethod.GET, "/api/users/hanako", taro)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("その人の投稿：5件でも20件でも、SQL は2回（人がいるか＋一覧）")
+    void userPostsUseFixedQueries() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        insertLikedPosts(userId("hanako"), userId("taro"), 5);
+
+        int few = sqlCountOf(HttpMethod.GET, "/api/users/hanako/posts", taro);
+        insertLikedPosts(userId("hanako"), userId("taro"), 20);
+        int many = sqlCountOf(HttpMethod.GET, "/api/users/hanako/posts", taro);
+
+        assertThat(few).isEqualTo(2);
+        assertThat(many).isEqualTo(few);
+    }
+
+    @Test
+    @DisplayName("「フォロー中」のタイムライン：フォローした人が何人でも、SQL は1回")
+    void followingTimelineUsesOneQuery() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        insertFollowees(0, 2);
+        insertLikedPosts(userId("user0"), userId("taro"), 3);
+        int few = sqlCountOf(HttpMethod.GET, "/api/timeline?tab=following", taro);
+        insertFollowees(2, 10);
+        for (int i = 2; i < 12; i += 2) {
+            insertLikedPosts(userId("user" + i), userId("taro"), 3);
+        }
+        int many = sqlCountOf(HttpMethod.GET, "/api/timeline?tab=following", taro);
+
+        assertThat(few).isEqualTo(1);
+        assertThat(many).isEqualTo(few);
+        assertThat(sqlCountOf(HttpMethod.GET, "/api/timeline/has-new?tab=following&since=0", taro))
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("フォロー・やめるは、1回の押しで SQL 3回（もうフォロー中でも同じ）。プロフィールを直すのは1回")
+    void followAndProfileWritesUseFixedQueries() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        String url = "/api/users/hanako/follow";
+
+        assertThat(sqlCountOf(HttpMethod.POST, url, taro)).isEqualTo(3);
+        assertThat(sqlCountOf(HttpMethod.POST, url, taro)).isEqualTo(3);
+        assertThat(sqlCountOf(HttpMethod.DELETE, url, taro)).isEqualTo(3);
+        assertThat(sqlCountOf(HttpMethod.DELETE, url, taro)).isEqualTo(3);
+
+        sqlCounter.reset();
+        call(HttpMethod.PUT, "/api/users/me", taro, "{\"displayName\":\"太郎\",\"bio\":\"\"}")
+                .andExpect(status().isOk());
+        assertThat(sqlCounter.count()).isEqualTo(1);
+    }
 }
