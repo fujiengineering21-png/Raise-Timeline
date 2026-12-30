@@ -3,7 +3,7 @@ package com.raisetimeline.follow;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * フォローの一覧の1行（R-709）。
+ * フォローの一覧（R-709）と、ユーザー検索の結果（R-806）の1行。
  *
  * @param isMe 見ている人自身か。true の行には、フォローのボタンを出さない（R-703）
  * @param isFollowing 見ている人がこの人をフォローしているか
