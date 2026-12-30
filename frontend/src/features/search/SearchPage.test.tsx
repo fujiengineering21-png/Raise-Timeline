@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { ok } from '../../test/fixtures'
+import { makeGate } from '../../test/gate'
 import { refreshSucceeds } from '../../test/handlers'
 import { intersectAll } from '../../test/intersection'
 import { makeProfile, makeRow, serveProfiles, serveUserPosts } from '../../test/profile'
@@ -142,6 +143,66 @@ describe('S-10 検索：探す（R-803・R-806・R-808）', () => {
     expect(await screen.findByRole('article', { name: '利用者9（@user9）' })).toBeInTheDocument()
     expect(calls).toHaveLength(2)
     expect(location()).toHaveTextContent('/search?q=user')
+  })
+
+  it('読み込み中に同じ言葉でもう一度押しても、探し直さない（押しすぎで何度も読みに行かない）', async () => {
+    const gate = makeGate()
+    const calls = serveSearch([makeRow(7)], 20, () => gate.wait)
+    const user = await openSearch()
+    await search(user, 'user')
+    await waitFor(() => expect(calls).toHaveLength(1))
+
+    // 入力欄で Enter と、虫めがねのボタンの両方を試す
+    await user.click(box())
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('button', { name: '検索する' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(calls).toHaveLength(1)
+
+    gate.open()
+    expect(await screen.findByRole('article', { name: '利用者7（@user7）' })).toBeInTheDocument()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('続きを読み込み中に同じ言葉で押しても、探し直さない', async () => {
+    const gate = makeGate()
+    const list = Array.from({ length: 25 }, (_, index) => makeRow(index + 1))
+    const calls = serveSearch(list, 20, (params) =>
+      params.get('offset') === '20' ? gate.wait : undefined,
+    )
+    const user = await openSearch()
+    await search(user, 'user')
+    await screen.findByRole('article', { name: '利用者1（@user1）' })
+    act(() => intersectAll())
+    await waitFor(() => expect(calls).toHaveLength(2))
+
+    await user.click(box())
+    await user.keyboard('{Enter}')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(calls.map((params) => params.get('offset'))).toEqual(['0', '20'])
+
+    gate.open()
+    await waitFor(() => expect(rows()).toHaveLength(25))
+    expect(calls).toHaveLength(2)
+  })
+
+  it('読み込み中でも、違う言葉なら待たずにすぐ探す', async () => {
+    const gate = makeGate()
+    const calls = serveSearch(
+      (q) => (q === 'user' ? [makeRow(7)] : [makeRow(8)]),
+      20,
+      (params) => (params.get('q') === 'user' ? gate.wait : undefined),
+    )
+    const user = await openSearch()
+    await search(user, 'user')
+    await waitFor(() => expect(calls).toHaveLength(1))
+
+    await search(user, 'taro')
+
+    await waitFor(() => expect(location()).toHaveTextContent('/search?q=taro'))
+    expect(await screen.findByRole('article', { name: '利用者8（@user8）' })).toBeInTheDocument()
+    expect(calls.map((params) => params.get('q'))).toEqual(['user', 'taro'])
+    gate.open()
   })
 
   it('空白だけ・@ だけなら探さず、最初の案内のまま', async () => {

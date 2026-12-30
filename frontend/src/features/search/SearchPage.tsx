@@ -113,8 +113,12 @@ export function SearchPage({ q }: SearchPageProps) {
     }
     const next = trimSpaces(value)
     if (next === q) {
-      // 同じ言葉でもう一度押したときも、最初から探し直す（見本と同じ）
-      void queryClient.resetQueries({ queryKey: userSearchKey(q), exact: true })
+      // 同じ言葉でもう一度押したときも、最初から探し直す（見本と同じ）。
+      // ただし読み込み中（続きを含む）は、何もしない。押すたびに読み直さないため
+      const filters = { queryKey: userSearchKey(q), exact: true }
+      if (queryClient.isFetching(filters) === 0) {
+        void queryClient.resetQueries(filters)
+      }
       return
     }
     void navigate(searchResultPath(next))
