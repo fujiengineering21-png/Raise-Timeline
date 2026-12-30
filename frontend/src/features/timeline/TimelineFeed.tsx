@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ListMessage, Skeletons } from '../../components/ListStates'
-import { SearchUsersPlaceholder } from '../../components/SearchUsersPlaceholder'
+import { SearchUsersLink } from '../../components/SearchUsersLink'
 import { Spinner } from '../../components/Spinner'
 import { useToast } from '../../components/useToast'
 import { EditPostModal } from '../posts/EditPostModal'
@@ -30,7 +30,7 @@ export function TimelineEmpty({ tab }: { tab: TimelineTab }) {
   return (
     <div className="px-4 py-8 text-center text-muted">
       <p className="mt-0 mb-3">フォローした人の投稿がここに出ます</p>
-      <SearchUsersPlaceholder />
+      <SearchUsersLink />
     </div>
   )
 }

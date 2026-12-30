@@ -19,11 +19,14 @@ import {
 
 export type FollowFeed = InfiniteData<FollowPage>
 
+/** 人の行の一覧（フォローの一覧・検索の結果）。続きの番号の形は、一覧ごとに違う */
+type RowFeed = InfiniteData<{ items: FollowRow[] }>
+
 /**
  * 画面を離れたら覚えておかない。開き直すと、最新を読む（タイムライン・投稿詳細と同じ）。
  * 画面に戻った・つながり直したときには、読み直さない
  */
-const FRESH_ON_OPEN = {
+export const FRESH_ON_OPEN = {
   staleTime: Infinity,
   gcTime: 0,
   refetchOnWindowFocus: false,
@@ -46,7 +49,16 @@ export function followListKey(handle: string, kind: FollowKind) {
   return ['follows', handle, kind] as const
 }
 
-const ALL_FOLLOW_LISTS = { queryKey: ['follows'] } as const
+/**
+ * ユーザー検索（S-10）の結果。q は住所の言葉のまま。
+ * フォローの返事で行を書き換える（setFollowResult）ので、ここに置く
+ */
+export function userSearchKey(q: string) {
+  return ['userSearch', q] as const
+}
+
+/** 人の行が並ぶ一覧の全部：フォロー中・フォロワーの一覧と、検索の結果 */
+const ROW_LISTS = [{ queryKey: ['follows'] }, { queryKey: ['userSearch'] }] as const
 
 /** プロフィール1人分（S-07） */
 export function profileQueryOptions(handle: string) {
@@ -82,8 +94,11 @@ export function followListQueryOptions(handle: string, kind: FollowKind) {
   })
 }
 
-/** 読んだ行を、同じ人を2回出さずに並べる（続きを読む間にフォローが増えると、ずれて重なるため） */
-export function feedRows(feed: FollowFeed | undefined): FollowRow[] {
+/**
+ * 読んだ行を、同じ人を2回出さずに並べる。
+ * 続きを読む間に、フォローが増えたり（一覧）、人が増えたり（検索）すると、ずれて重なるため
+ */
+export function feedRows(feed: RowFeed | undefined): FollowRow[] {
   if (!feed) {
     return []
   }
@@ -99,18 +114,20 @@ export function feedRows(feed: FollowFeed | undefined): FollowRow[] {
     })
 }
 
-/** 覚えている所（プロフィール・一覧）から、その人をフォローしているかを探す。なければ undefined */
+/** 覚えている所（プロフィール・一覧・検索の結果）から、その人をフォローしているかを探す。なければ undefined */
 export function knownFollowing(client: QueryClient, handle: string): boolean | undefined {
   const profile = client.getQueryData<Profile>(profileKey(handle))
   if (profile) {
     return profile.isFollowing
   }
-  for (const [, feed] of client.getQueriesData<FollowFeed>(ALL_FOLLOW_LISTS)) {
-    const row = feed?.pages
-      .flatMap((page) => page.items)
-      .find((item) => item.user.handle === handle)
-    if (row) {
-      return row.isFollowing
+  for (const filters of ROW_LISTS) {
+    for (const [, feed] of client.getQueriesData<RowFeed>(filters)) {
+      const row = feed?.pages
+        .flatMap((page) => page.items)
+        .find((item) => item.user.handle === handle)
+      if (row) {
+        return row.isFollowing
+      }
     }
   }
   return undefined
@@ -137,18 +154,16 @@ async function rewrite<T>(client: QueryClient, queryKey: QueryKey, change: (data
 /**
  * フォローの返事（サーバーの値）を、覚えている所に入れる（R-704・R-705）。
  * - その人のプロフィール：フォローしているか・フォロワーの数
- * - どの一覧でも、その人の行：フォローしているか
+ * - どの一覧・検索の結果でも、その人の行：フォローしているか
  */
 export async function setFollowResult(
   client: QueryClient,
   handle: string,
   result: FollowResult,
 ): Promise<void> {
-  const lists = client
-    .getQueryCache()
-    .findAll(ALL_FOLLOW_LISTS)
-    .map((query) =>
-      rewrite<FollowFeed>(client, query.queryKey, (feed) => ({
+  const lists = ROW_LISTS.flatMap((filters) => client.getQueryCache().findAll(filters)).map(
+    (query) =>
+      rewrite<RowFeed>(client, query.queryKey, (feed) => ({
         ...feed,
         pages: feed.pages.map((page) => ({
           ...page,
@@ -157,7 +172,7 @@ export async function setFollowResult(
           ),
         })),
       })),
-    )
+  )
   await Promise.all([
     rewrite<Profile>(client, profileKey(handle), (profile) => ({
       ...profile,

@@ -92,15 +92,12 @@ describe('S-07 プロフィール：中身（R-601・AC-602）', () => {
 })
 
 describe('S-07 プロフィール：読めないとき', () => {
-  it('いない ID は「このユーザーは見つかりません」。探す（押せない）とホームへ戻る（AC-609）', async () => {
+  it('いない ID は「このユーザーは見つかりません」。「ユーザーを探す」と「ホームへ戻る」（AC-609）', async () => {
     serveProfiles({})
     await openPage('/users/nobody', 'プロフィール')
 
     expect(await screen.findByText('このユーザーは見つかりません')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'ユーザーを探す' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
+    expect(screen.getByRole('link', { name: 'ユーザーを探す' })).toHaveAttribute('href', '/search')
     expect(screen.getByRole('link', { name: 'ホームへ戻る' })).toHaveAttribute('href', '/')
     expect(document.title).toBe('@nobody / Raise Timeline')
   })
