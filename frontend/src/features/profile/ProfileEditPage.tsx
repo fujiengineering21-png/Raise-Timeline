@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker, useLocation, useNavigate } from 'react-router'
 import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
@@ -14,7 +14,7 @@ import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { useAuth } from '../auth/useAuth'
 import { updateProfile } from './profileApi'
-import { profileQueryOptions } from './profileQuery'
+import { profileKey, profileQueryOptions } from './profileQuery'
 import { bioLeft, checkBio, checkName, nameLeft, normalizeBio, normalizeName } from './profileText'
 import { cameFromProfile, userPath } from './userPath'
 
@@ -26,6 +26,31 @@ export const LOAD_FAILED = 'プロフィールを読み込めませんでした'
 
 /** 編集に使う、その人の項目 */
 type EditableUser = Pick<User, 'id' | 'handle' | 'displayName' | 'bio'>
+
+/**
+ * 保存の送信の名札（人ごと）。編集の画面を離れても、送っている間は useIsMutating で分かる。
+ * 送っている間に編集へ戻ってきたら、保存が終わるまで待ってから読むのに使う（点検の低1）
+ */
+function saveProfileKey(userId: number) {
+  return ['saveProfile', userId] as const
+}
+
+/**
+ * 編集の画面を離れて、自分のプロフィールへ移る（「←」と、保存したあと。06 の R-607）。
+ * プロフィールから来たら、1つ前（そのプロフィール）へ戻る。新しく積むと、「戻る」で編集へ戻ってしまう。
+ * 住所を直接開いたときは、編集をプロフィールに置き換える（点検の M2・Q24）
+ */
+function useLeaveEdit(): (handle: string) => void {
+  const navigate = useNavigate()
+  const location = useLocation()
+  return (handle) => {
+    if (cameFromProfile(location.state) && canGoBackInApp(location)) {
+      void navigate(-1)
+      return
+    }
+    void navigate(userPath(handle), { replace: true })
+  }
+}
 
 const FIELD_CLASS =
   'w-full rounded-md border bg-white px-3 py-3 outline-none focus:border-primary focus:ring-1 focus:ring-primary'
@@ -136,10 +161,13 @@ interface EditFormProps {
 /** 編集の中身。人ごとに作り直す（途中で別の人に替わったら、前の人の入力を残さない） */
 function EditForm({ user, loading = false }: EditFormProps) {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const location = useLocation()
+  const leaveEdit = useLeaveEdit()
   const showToast = useToast()
   const { updateUser } = useAuth()
+  const { mutateAsync: sendProfile } = useMutation({
+    mutationKey: saveProfileKey(user.id),
+    mutationFn: updateProfile,
+  })
   const [displayName, setDisplayName] = useState(user.displayName)
   const [bio, setBio] = useState(user.bio)
   // 入力したあとの欄のエラー。サーバーの 400 の文もここに入れる（次に入力すると、画面の確かめに戻る）
@@ -197,7 +225,7 @@ function EditForm({ user, loading = false }: EditFormProps) {
     const sentAs = getCurrentUserId()
     setSending(true)
     setFormError(null)
-    updateProfile({ displayName: normalizeName(displayName), bio: normalizeBio(bio) }).then(
+    sendProfile({ displayName: normalizeName(displayName), bio: normalizeBio(bio) }).then(
       (updated) => {
         // 送っている途中に別の人に替わっていたら、次の人の画面を変えない
         if (getCurrentUserId() !== sentAs) {
@@ -210,16 +238,9 @@ function EditForm({ user, loading = false }: EditFormProps) {
           void queryClient.invalidateQueries({ queryKey })
         }
         showToast('プロフィールを保存しました')
-        if (!shown.current) {
-          return
+        if (shown.current) {
+          leaveEdit(updated.handle)
         }
-        // プロフィールから来たら、そのプロフィールへ戻る。新しく積むと、「戻る」で編集へ戻ってしまう。
-        // 住所を直接開いたときは、編集をプロフィールに置き換える（M2）
-        if (cameFromProfile(location.state) && canGoBackInApp(location)) {
-          void navigate(-1)
-          return
-        }
-        void navigate(userPath(updated.handle), { replace: true })
       },
       (error: unknown) => {
         if (getCurrentUserId() !== sentAs) {
@@ -254,7 +275,7 @@ function EditForm({ user, loading = false }: EditFormProps) {
     <>
       <BackHeader
         title="プロフィールを編集"
-        backTo={userPath(user.handle)}
+        onBack={() => leaveEdit(user.handle)}
         action={
           <button type="button" className={BUTTON_DARK} disabled={!canSave} onClick={save}>
             保存
@@ -323,6 +344,7 @@ function EditForm({ user, loading = false }: EditFormProps) {
  * 一度欄に入れたら、あとで読み直しが来ても入れ直さない（入力を消さない）
  */
 function EditLoader({ me }: { me: User }) {
+  const leaveEdit = useLeaveEdit()
   // 開く前から覚えていた値は使わず、開いてから読んだ値だけを使う
   const [openedAt] = useState(() => Date.now())
   const query = useQuery({ ...profileQueryOptions(me.handle), refetchOnMount: 'always' })
@@ -338,13 +360,40 @@ function EditLoader({ me }: { me: User }) {
   if (query.isError && !query.isFetching) {
     return (
       <>
-        <BackHeader title="プロフィールを編集" backTo={userPath(me.handle)} />
+        <BackHeader title="プロフィールを編集" onBack={() => leaveEdit(me.handle)} />
         <ListMessage text={LOAD_FAILED} onRetry={() => void query.refetch()} />
       </>
     )
   }
   // 読んでいる間は、ログインしたときの値を、入力できない形で見せる
   return <EditForm key="loading" user={me} loading />
+}
+
+/**
+ * 保存を送っている間に編集へ戻ってきたら、保存が終わるまで待ってから、今の値を読む（点検の低1）。
+ * 先に読むと、保存の前の値を欄に入れてしまう。そのまま保存すると、直前の変更が消える。
+ *
+ * 待っている間に始まった読み込み（プロフィールの画面の読み直しなど）も、保存の前の値かもしれない。
+ * 読む前に取り消して、保存のあとに読み直す（取り消さないと、その読み込みの返事を待って使ってしまう）
+ */
+function EditPage({ me }: { me: User }) {
+  const queryClient = useQueryClient()
+  const saving = useIsMutating({ mutationKey: saveProfileKey(me.id) }) > 0
+  // 開いたときに送っていたら、終わるまで待つ。開いたあとに自分で送った分は待たない（H1 の動きのまま）
+  const [waiting, setWaiting] = useState(saving)
+  useEffect(() => {
+    if (!waiting || saving) {
+      return
+    }
+    void queryClient
+      .cancelQueries({ queryKey: profileKey(me.handle), exact: true })
+      .then(() => setWaiting(false))
+  }, [waiting, saving, queryClient, me.handle])
+
+  if (waiting) {
+    return <EditForm key="waiting" user={me} loading />
+  }
+  return <EditLoader me={me} />
 }
 
 /** S-08 プロフィール編集画面（機能定義書 06 の R-604〜R-607、画面設計 3.9） */
@@ -354,5 +403,5 @@ export function ProfileEditPage() {
   if (state.status !== 'authenticated') {
     return null
   }
-  return <EditLoader key={state.user.id} me={state.user} />
+  return <EditPage key={state.user.id} me={state.user} />
 }

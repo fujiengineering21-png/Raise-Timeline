@@ -3,12 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { fail, ok, taro } from '../../test/fixtures'
-import { makeGate } from '../../test/gate'
+import { makeGate, type Gate } from '../../test/gate'
 import { refreshSucceeds } from '../../test/handlers'
 import { myProfile, openPage, serveProfiles, serveUserPosts } from '../../test/profile'
 import { renderApp, renderBrowserApp } from '../../test/renderApp'
 import { server } from '../../test/server'
 import { SAVE_FAILED } from './ProfileEditPage'
+import type { Profile } from './profileApi'
 
 // S-08 プロフィール編集画面（06 の R-604〜R-607。画面設計 3.9）
 
@@ -16,6 +17,16 @@ const saveButton = () => screen.getByRole('button', { name: '保存' })
 const nameInput = () => screen.getByRole('textbox', { name: '表示名' })
 const bioInput = () => screen.getByRole('textbox', { name: '自己紹介' })
 const location = () => screen.getByTestId('location')
+const backButton = () => screen.getByRole('button', { name: '戻る' })
+const homeLink = () => screen.getByRole('link', { name: 'ホーム' })
+
+/** 自分のプロフィールの「プロフィールを編集」を押し、編集の画面へ移るまで待つ */
+async function clickEditLink(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole('link', { name: 'プロフィールを編集' }, { timeout: 5000 }),
+  )
+  await waitFor(() => expect(location()).toHaveTextContent('/settings/profile'))
+}
 
 /** PUT /api/users/me の作り物。届いた中身を覚える。wait を渡すと、その間は返事を止める */
 function serveUpdate(
@@ -194,7 +205,7 @@ describe('S-08 編集：直したまま離れるとき（画面設計 3.9）', (
     const user = await openEdit()
 
     await user.type(bioInput(), 'こんにちは')
-    await user.click(screen.getByRole('link', { name: '戻る' }))
+    await user.click(backButton())
     expect(await screen.findByText('変更を捨てますか？')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'キャンセル' }))
@@ -212,7 +223,7 @@ describe('S-08 編集：直したまま離れるとき（画面設計 3.9）', (
     serveUserPosts([])
     const user = await openEdit()
 
-    await user.click(screen.getByRole('link', { name: '戻る' }))
+    await user.click(backButton())
 
     await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
     expect(screen.queryByText('変更を捨てますか？')).toBeNull()
@@ -267,6 +278,26 @@ describe('S-08 編集：保存を送っている間（H1）', () => {
     expect(await screen.findByText('プロフィールを保存しました')).toBeInTheDocument()
     expect(bodies).toEqual([{ displayName: '太郎', bio: 'こんにちは' }])
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(location()).toHaveTextContent(/^\/$/)
+  })
+
+  it('送っている間に別の画面へ移り、保存が失敗したら知らせる。画面は動かさない', async () => {
+    const gate = makeGate()
+    serveUpdate(
+      () => HttpResponse.json(fail('INTERNAL_ERROR', '不具合'), { status: 500 }),
+      gate.wait,
+    )
+    const user = await openEdit()
+
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(saveButton())
+    await waitFor(() => expect(bioInput()).toBeDisabled())
+    await user.click(homeLink())
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+
+    gate.open()
+    // 欄はもうないので、知らせだけ出す
+    expect(await screen.findByText(SAVE_FAILED)).toBeInTheDocument()
     expect(location()).toHaveTextContent(/^\/$/)
   })
 })
@@ -341,6 +372,36 @@ describe('S-08 編集：開いたときに今の値を読む（M1）', () => {
     expect(nameInput()).toHaveValue('太郎')
     expect(bioInput()).toHaveValue('こんにちは')
   })
+
+  it('プロフィールから開いても、プロフィールで覚えた値ではなく、サーバーの今の値を入れる（Q25）', async () => {
+    const served = myProfile({
+      user: {
+        ...myProfile().user,
+        displayName: 'プロフィールで見た名前',
+        bio: 'プロフィールで見た自己紹介',
+      },
+    })
+    serveProfiles({ taro: served })
+    serveUserPosts([])
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    renderApp(['/', '/users/taro'])
+    await screen.findByRole(
+      'heading',
+      { name: 'プロフィールで見た名前', level: 1 },
+      { timeout: 5000 },
+    )
+
+    // 別のタブで直した。プロフィールの画面で読んだ値は、もう古い
+    served.user = { ...served.user, displayName: '今の名前', bio: '今の自己紹介' }
+    await clickEditLink(user)
+    await waitForForm()
+
+    expect(nameInput()).toHaveValue('今の名前')
+    expect(bioInput()).toHaveValue('今の自己紹介')
+    // 読んだ値のままなので、まだ保存できない
+    expect(saveButton()).toBeDisabled()
+  })
 })
 
 describe('S-08 編集：保存したあとの「戻る」（M2）', () => {
@@ -379,5 +440,161 @@ describe('S-08 編集：保存したあとの「戻る」（M2）', () => {
 
     await user.click(await screen.findByRole('button', { name: '戻る' }))
     await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  })
+})
+
+describe('S-08 編集：「←」（Q24）', () => {
+  it('プロフィールから来たら、元のプロフィールへ戻る。そこからの「戻る」で編集へ戻らない', async () => {
+    serveProfiles({ taro: myProfile() })
+    serveUserPosts([])
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    renderApp(['/', '/users/taro'])
+    await clickEditLink(user)
+    await waitForForm()
+
+    await user.click(backButton())
+    await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
+
+    await user.click(await screen.findByRole('button', { name: '戻る' }))
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  })
+
+  it('住所を直接開いたら、自分のプロフィールへ移る。そこからの「戻る」で、編集へもアプリの外へも出ない', async () => {
+    serveProfiles({ taro: myProfile() })
+    serveUserPosts([])
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    renderBrowserApp('/settings/profile')
+    await waitForForm()
+
+    await user.click(backButton())
+    await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
+
+    await user.click(await screen.findByRole('button', { name: '戻る' }))
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  })
+
+  it('直したまま押すと「変更を捨てますか？」と聞く。捨てると元のプロフィールへ戻る', async () => {
+    serveProfiles({ taro: myProfile() })
+    serveUserPosts([])
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    renderApp(['/', '/users/taro'])
+    await clickEditLink(user)
+    await waitForForm()
+
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(backButton())
+    expect(await screen.findByText('変更を捨てますか？')).toBeInTheDocument()
+    expect(location()).toHaveTextContent('/settings/profile')
+
+    await user.click(screen.getByRole('button', { name: '捨てる' }))
+    await waitFor(() => expect(location()).toHaveTextContent('/users/taro'))
+
+    await user.click(await screen.findByRole('button', { name: '戻る' }))
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  })
+})
+
+/**
+ * PUT /api/users/me の作り物。gate が開いたら、サーバーの値（served）を直してから返す。
+ * 返事が届くより前に、サーバーでは保存が済んでいる（本物と同じ順）
+ */
+function serveSavingServer(served: Profile, gate: Gate) {
+  server.use(
+    http.put('/api/users/me', async ({ request }) => {
+      const body = (await request.json()) as { displayName: string; bio: string }
+      await gate.wait
+      served.user = { ...served.user, ...body }
+      return HttpResponse.json(ok({ ...taro, ...body }))
+    }),
+  )
+}
+
+/**
+ * GET /api/users/taro の作り物。served を返す。
+ * hold() のあとの1回だけ、届いたときの値を覚えて、gate が開くまで返事を止める（保存の前に読んだ値）
+ */
+function serveHeldProfile(served: Profile) {
+  const gate = makeGate()
+  let holding = false
+  let count = 0
+  server.use(
+    http.get('/api/users/taro', async () => {
+      count += 1
+      const snapshot: Profile = { ...served, user: { ...served.user } }
+      if (holding) {
+        holding = false
+        await gate.wait
+      }
+      return HttpResponse.json(ok(snapshot))
+    }),
+  )
+  return { gate, hold: () => (holding = true), count: () => count }
+}
+
+describe('S-08 編集：保存を送っている間に、編集へ戻ってきたとき（低1）', () => {
+  const menuLink = (name: string) =>
+    within(screen.getByRole('navigation', { name: 'メニュー' })).getByRole('link', { name })
+
+  /** 自己紹介を直して保存を送り、返事を待たずにホームへ移る */
+  async function saveAndLeave(user: ReturnType<typeof userEvent.setup>) {
+    await waitForForm()
+    await user.type(bioInput(), 'こんにちは')
+    await user.click(saveButton())
+    await waitFor(() => expect(bioInput()).toBeDisabled())
+    await user.click(homeLink())
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/$/))
+  }
+
+  it('保存が終わるまで読み込み中にし、終わってから今の値を読む', async () => {
+    const gate = makeGate()
+    const served = myProfile()
+    serveProfiles({ taro: served })
+    serveUserPosts([])
+    serveSavingServer(served, gate)
+    const user = await openPage('/settings/profile', 'プロフィールを編集')
+    await saveAndLeave(user)
+
+    // 左のメニューからプロフィールへ行き、もう一度編集を開く（保存はまだ終わっていない）
+    await user.click(menuLink('プロフィール'))
+    await clickEditLink(user)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    // 今読むと保存の前の値が返るので、まだ欄に入れない。入力もできない
+    expect(bioInput()).toBeDisabled()
+
+    gate.open()
+    await waitForForm()
+    expect(bioInput()).toHaveValue('こんにちは')
+    expect(saveButton()).toBeDisabled()
+  })
+
+  it('待っている間に始まっていた読み込みは使わず、保存のあとに読み直す', async () => {
+    const saveGate = makeGate()
+    const served = myProfile()
+    const reads = serveHeldProfile(served)
+    serveUserPosts([])
+    serveSavingServer(served, saveGate)
+    server.use(refreshSucceeds)
+    const user = userEvent.setup()
+    const { client } = renderApp('/settings/profile')
+    await saveAndLeave(user)
+    await user.click(menuLink('プロフィール'))
+    await screen.findByRole('link', { name: 'プロフィールを編集' }, { timeout: 5000 })
+
+    // プロフィールを読み直す。この返事は、保存の前の値のまま、遅れて届く
+    reads.hold()
+    act(() => void client.invalidateQueries({ queryKey: ['profile', 'taro'] }))
+    await waitFor(() => expect(reads.count()).toBe(3))
+    await clickEditLink(user)
+
+    saveGate.open()
+    expect(await screen.findByText('プロフィールを保存しました')).toBeInTheDocument()
+    // 保存が終わってから、もう一度読む
+    await waitFor(() => expect(reads.count()).toBe(4))
+    reads.gate.open()
+    await waitForForm()
+    expect(bioInput()).toHaveValue('こんにちは')
   })
 })
