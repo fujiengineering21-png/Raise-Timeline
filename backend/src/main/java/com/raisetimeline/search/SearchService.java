@@ -18,7 +18,10 @@ public class SearchService {
     /** 1回に読む人数（R-807）。 */
     static final int PAGE_SIZE = 20;
 
-    /** この位置より先は読まない（08 の5章。重くなるのを防ぐ）。 */
+    /**
+     * 続きの位置の上限（08 の5章。重くなるのを防ぐ）。この位置より先は読まない。
+     * 1000 のときは1001〜1020件目を読むので、出るのは最大1020件。
+     */
     static final int MAX_OFFSET = 1000;
 
     private final SearchMapper searchMapper;
