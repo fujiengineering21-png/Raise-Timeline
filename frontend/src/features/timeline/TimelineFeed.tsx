@@ -1,9 +1,9 @@
 import { useQueryClient, type UseInfiniteQueryResult } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
-import { BUTTON_OUTLINE } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ListMessage, Skeletons } from '../../components/ListStates'
+import { SearchUsersPlaceholder } from '../../components/SearchUsersPlaceholder'
 import { Spinner } from '../../components/Spinner'
 import { useToast } from '../../components/useToast'
 import { EditPostModal } from '../posts/EditPostModal'
@@ -15,36 +15,32 @@ import { feedPosts, removePost, replacePost, type Feed } from './timelineQuery'
 const DELETE_FAILED = '削除できませんでした。もう一度お試しください'
 
 interface TimelineFeedProps {
-  tab: TimelineTab
   query: UseInfiniteQueryResult<Feed>
+  /** 投稿が1件もないときに出す案内 */
+  empty: ReactNode
+  /** 投稿を一覧から外したとき（消した・もうなかった）。プロフィールの「N件の投稿」を減らす */
+  onPostRemoved?: (post: Post) => void
 }
 
-/** 投稿が1件もないときの案内（02 の6章） */
-function EmptyMessage({ tab }: { tab: TimelineTab }) {
+/** タイムラインで、投稿が1件もないときの案内（02 の6章） */
+export function TimelineEmpty({ tab }: { tab: TimelineTab }) {
   if (tab === 'all') {
     return <ListMessage text="まだ投稿がありません。最初の投稿をしてみましょう" />
   }
   return (
     <div className="px-4 py-8 text-center text-muted">
       <p className="mt-0 mb-3">フォローした人の投稿がここに出ます</p>
-      {/* ユーザー検索（S-10）は、あとの回で作る。それまでは押せない見た目にする */}
-      <span
-        role="link"
-        aria-disabled="true"
-        title="ユーザーを探す（これから作ります）"
-        className={`${BUTTON_OUTLINE} cursor-default opacity-50`}
-      >
-        ユーザーを探す
-      </span>
+      <SearchUsersPlaceholder />
     </div>
   )
 }
 
 /**
  * 投稿の一覧（R-204〜R-206・02 の6章）と、編集（S-05）・削除（S-06）。
+ * タイムライン（S-03）とプロフィール（S-07）で使う。
  * 下から 300px 手前まで来たら、続きの20件を読む
  */
-export function TimelineFeed({ tab, query }: TimelineFeedProps) {
+export function TimelineFeed({ query, empty, onPostRemoved }: TimelineFeedProps) {
   const queryClient = useQueryClient()
   const showToast = useToast()
   const [editing, setEditing] = useState<Post | null>(null)
@@ -58,6 +54,11 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
     }
   }
 
+  const remove = (post: Post) => {
+    void removePost(queryClient, post.id)
+    onPostRemoved?.(post)
+  }
+
   const confirmDelete = (post: Post) => {
     setDeleting(null)
     // 途中で別の人に替わっていたら、次の人に知らせない（2026-12-29 の再レビュー L1）。
@@ -65,7 +66,7 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
     const sameUser = () => post.author.id === getCurrentUserId()
     deletePost(post.id).then(
       () => {
-        void removePost(queryClient, post.id)
+        remove(post)
         if (sameUser()) {
           showToast('投稿を削除しました')
         }
@@ -73,7 +74,7 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
       (error: unknown) => {
         // もうない投稿は、サーバーの文を出して、一覧から外す（03 の6章）
         if (error instanceof ApiError && error.status === 404) {
-          void removePost(queryClient, post.id)
+          remove(post)
           if (sameUser()) {
             showToast(error.message)
           }
@@ -100,13 +101,11 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
 
   return (
     <>
-      {posts.length === 0 && !hasNextPage ? (
-        <EmptyMessage tab={tab} />
-      ) : (
-        posts.map((post) => (
-          <PostCard key={post.id} post={post} onEdit={setEditing} onDelete={setDeleting} />
-        ))
-      )}
+      {posts.length === 0 && !hasNextPage
+        ? empty
+        : posts.map((post) => (
+            <PostCard key={post.id} post={post} onEdit={setEditing} onDelete={setDeleting} />
+          ))}
       {isFetchingNextPage && <Spinner />}
       {isFetchNextPageError && !isFetchingNextPage && (
         <ListMessage text="続きを読み込めませんでした" onRetry={() => void query.fetchNextPage()} />
@@ -130,9 +129,9 @@ export function TimelineFeed({ tab, query }: TimelineFeedProps) {
             })
           }}
           onGone={(message) => {
-            const goneId = editing.id
-            setEditing((current) => (current?.id === goneId ? null : current))
-            void removePost(queryClient, goneId)
+            const gone = editing
+            setEditing((current) => (current?.id === gone.id ? null : current))
+            remove(gone)
             showToast(message)
           }}
           onClose={() => setEditing(null)}

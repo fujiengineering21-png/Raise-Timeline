@@ -9,7 +9,7 @@ import { Composer, type ComposerHandle } from '../posts/Composer'
 import { createPost, type TimelineTab } from '../posts/postApi'
 import { NewPostsNotice } from '../timeline/NewPostsNotice'
 import { loadTab, saveTab } from '../timeline/tabStorage'
-import { TimelineFeed } from '../timeline/TimelineFeed'
+import { TimelineEmpty, TimelineFeed } from '../timeline/TimelineFeed'
 import { prependPost, timelineQueryOptions } from '../timeline/timelineQuery'
 import { useNewPostsCheck } from '../timeline/useNewPostsCheck'
 import { useTimelineReload } from '../timeline/useTimelineReload'
@@ -123,7 +123,7 @@ export function HomePage() {
           onSubmit={submitPost}
         />
       </div>
-      <TimelineFeed tab={tab} query={query} />
+      <TimelineFeed query={query} empty={<TimelineEmpty tab={tab} />} />
     </>
   )
 }

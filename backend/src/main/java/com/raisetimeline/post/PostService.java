@@ -32,9 +32,22 @@ public class PostService {
     /** タイムラインの20件（R-204・R-205）。続きがあれば、最後の投稿の ID を nextCursor にする。 */
     @Transactional(readOnly = true)
     public TimelinePage timeline(long viewerId, TimelineTab tab, Long cursor) {
-        List<PostRow> rows =
+        return page(
                 postMapper.findTimeline(
-                        viewerId, tab == TimelineTab.FOLLOWING, cursor, PAGE_SIZE + 1);
+                        viewerId, tab == TimelineTab.FOLLOWING, null, cursor, PAGE_SIZE + 1),
+                viewerId);
+    }
+
+    /** ある人の投稿を新しい順に20件（R-602）。人がいるかは、呼ぶ側で先に確かめる。 */
+    @Transactional(readOnly = true)
+    public TimelinePage byAuthor(long viewerId, long authorId, Long cursor) {
+        return page(
+                postMapper.findTimeline(viewerId, false, authorId, cursor, PAGE_SIZE + 1),
+                viewerId);
+    }
+
+    /** 1つ多く読んだ行から、20件と続きの位置を作る。行の形を変えるだけで、データベースは読まない。 */
+    private static TimelinePage page(List<PostRow> rows, long viewerId) {
         boolean hasMore = rows.size() > PAGE_SIZE;
         List<PostRow> page = hasMore ? rows.subList(0, PAGE_SIZE) : rows;
         Long nextCursor = hasMore ? page.getLast().id() : null;
@@ -49,11 +62,8 @@ public class PostService {
      */
     @Transactional(readOnly = true)
     public HasNewResponse hasNew(long viewerId, TimelineTab tab, long since) {
-        if (tab == TimelineTab.FOLLOWING) {
-            // 今の「フォロー中」は自分の投稿だけなので、知らせるものはない。フォローの回に、フォローした人の投稿を調べる
-            return new HasNewResponse(false);
-        }
-        return new HasNewResponse(postMapper.existsNewer(since, viewerId));
+        return new HasNewResponse(
+                postMapper.existsNewer(since, viewerId, tab == TimelineTab.FOLLOWING));
     }
 
     /** 投稿1件（F-12・S-04）。ない投稿は 404。 */

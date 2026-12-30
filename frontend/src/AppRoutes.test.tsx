@@ -36,6 +36,16 @@ describe('住所の案内', () => {
     expect(location()).toHaveTextContent(/^\/$/)
   })
 
+  it.each(['/posts/5?focus=comment', '/settings/profile', '/users/hanako/followers'])(
+    'ログインしていない人が %s を直接開くと、開こうとした住所を next に入れてログイン画面へ移る（R-107）',
+    async (path) => {
+      renderApp(path)
+
+      await screen.findByRole('heading', { name: 'ログイン' })
+      expect(location()).toHaveTextContent(`/login?next=${encodeURIComponent(path)}`)
+    },
+  )
+
   it('ない住所はトップへ移す', async () => {
     renderApp('/nothing')
 

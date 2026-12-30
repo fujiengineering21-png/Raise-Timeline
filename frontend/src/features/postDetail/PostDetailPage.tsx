@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
-import { BUTTON_DARK, ICON_BUTTON } from '../../components/buttonStyles'
+import { BackHeader } from '../../components/BackHeader'
+import { BUTTON_DARK } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { Icon } from '../../components/icons'
 import { ListMessage, Skeletons } from '../../components/ListStates'
 import { useToast } from '../../components/useToast'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
@@ -29,27 +29,6 @@ function parsePostId(raw: string | undefined): number | null {
   }
   const id = Number(raw)
   return Number.isSafeInteger(id) ? id : null
-}
-
-/** 上の帯：「←」と「投稿」（モックの backHeader） */
-function BackHeader() {
-  const navigate = useNavigate()
-  const location = useLocation()
-  // アプリの中から来たら戻る。住所を直接開いた（前の画面がない）ときは、タイムラインへ
-  const goBack = () => void (location.key === 'default' ? navigate('/') : navigate(-1))
-  return (
-    <header className="sticky top-0 z-10 flex items-center gap-6 border-b border-line bg-white/90 px-4 py-1.5 backdrop-blur-md">
-      <button
-        type="button"
-        aria-label="戻る"
-        className={`${ICON_BUTTON} text-ink`}
-        onClick={goBack}
-      >
-        <Icon name="back" />
-      </button>
-      <h1 className="m-0 text-xl font-extrabold">投稿</h1>
-    </header>
-  )
 }
 
 /** ない投稿（R-211・03 の6章）。タイムラインへのリンクを出す */
@@ -217,7 +196,7 @@ export function PostDetailPage() {
   const id = parsePostId(useParams().id)
   return (
     <>
-      <BackHeader />
+      <BackHeader title="投稿" />
       {id === null ? <NotFoundView /> : <PostLoader key={id} id={id} />}
     </>
   )

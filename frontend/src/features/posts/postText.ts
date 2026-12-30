@@ -24,8 +24,11 @@ export function bodyLength(raw: string): number {
   return codePointLength(normalizeBody(raw))
 }
 
-/** 改行とタブのほかの制御文字（NUL など）が入っているか。サーバーの NoControlChars と同じ範囲 */
-function hasForbiddenControlChars(value: string): boolean {
+/**
+ * 改行とタブのほかの制御文字（NUL など）が入っているか。サーバーの NoControlChars と同じ範囲。
+ * 自己紹介（features/profile/profileText.ts）でも使う
+ */
+export function hasForbiddenControlChars(value: string): boolean {
   for (const char of value) {
     const code = char.codePointAt(0) ?? 0
     const isControl = code <= 0x1f || (code >= 0x7f && code <= 0x9f)

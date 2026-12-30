@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  フォローの SQL。値は必ず #{} で入れる（N-16）。
+  1回の押しで動かす SQL は決まった回数（足す・消す ＋ 数える）。一覧も、人数で回数が増えない（DB設計 4.7）
+-->
+<mapper namespace="com.raisetimeline.follow.FollowMapper">
+
+    <resultMap id="followRowMap" type="com.raisetimeline.follow.FollowRow">
+        <constructor>
+            <idArg column="follow_id" javaType="_long"/>
+            <arg column="id" javaType="_long"/>
+            <arg column="handle" javaType="String"/>
+            <arg column="display_name" javaType="String"/>
+            <arg column="bio" javaType="String"/>
+            <arg column="icon_key" javaType="String"/>
+            <arg column="following_by_me" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <!--
+      同じ組をもう一度入れようとしたら、重複不可に当たって何もしない（R-707・AC-707）。
+      同時に2回届いても、2つ目は1つ目の確定を待ってから「もうある」と分かり、0 行になる
+    -->
+    <insert id="insert">
+        INSERT INTO follows (follower_id, followee_id) VALUES (#{followerId}, #{followeeId})
+        ON CONFLICT (follower_id, followee_id) DO NOTHING
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM follows WHERE follower_id = #{followerId} AND followee_id = #{followeeId}
+    </delete>
+
+    <!-- (followee_id, id DESC) の索引で数える。数は保存しない（DB設計 1.4） -->
+    <select id="countFollowers" resultType="_long">
+        SELECT count(*) FROM follows WHERE followee_id = #{userId}
+    </select>
+
+    <!--
+      20人分を、1回の SQL で読む（N+1 問題を起こさない。DB設計 4.7）。
+      - 相手の人は users を JOIN して一緒に読む
+      - 「見ている人がこの人をフォローしているか」は、follows をもう一度 LEFT JOIN して読む。
+        (follower_id, followee_id) は重複不可なので、1人につながるのは0か1行。行が増えることはない
+      - フォロー中は (follower_id, id DESC)、フォロワーは (followee_id, id DESC) の索引を使う
+      - 続きは「cursor より小さい follows の ID」で読む（カーソル方式）
+    -->
+    <select id="findList" resultMap="followRowMap">
+        SELECT f.id AS follow_id, u.id, u.handle, u.display_name, u.bio, u.icon_key,
+               mine.follower_id IS NOT NULL AS following_by_me
+        FROM follows f
+        <choose>
+            <when test="followers">JOIN users u ON u.id = f.follower_id</when>
+            <otherwise>JOIN users u ON u.id = f.followee_id</otherwise>
+        </choose>
+        LEFT JOIN follows mine ON mine.follower_id = #{viewerId} AND mine.followee_id = u.id
+        <where>
+            <choose>
+                <when test="followers">f.followee_id = #{userId}</when>
+                <otherwise>f.follower_id = #{userId}</otherwise>
+            </choose>
+            <if test="cursor != null">AND f.id &lt; #{cursor}</if>
+        </where>
+        ORDER BY f.id DESC
+        LIMIT #{limit}
+    </select>
+</mapper>

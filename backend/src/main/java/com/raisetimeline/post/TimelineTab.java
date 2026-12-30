@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 public enum TimelineTab {
     /** すべて：全員の投稿（R-201）。 */
     ALL,
-    /** フォロー中：フォローしている人の投稿と、自分の投稿（R-202）。フォローの回までは、自分の投稿だけ。 */
+    /** フォロー中：フォローしている人の投稿と、自分の投稿（R-202）。 */
     FOLLOWING;
 
     static TimelineTab parse(String value) {

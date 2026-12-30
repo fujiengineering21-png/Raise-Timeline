@@ -8,7 +8,7 @@ import {
   setSessionExpiredHandler,
   waitForRefresh,
 } from '../../api/client'
-import type { AuthResponse } from '../../api/schemas'
+import type { AuthResponse, User } from '../../api/schemas'
 import { useToast } from '../../components/useToast'
 import { ACCOUNT_SWITCHED, CONNECTION_FAILED, LOGOUT_FAILED } from '../../lib/messages'
 import { AuthContext, type AuthContextValue, type AuthState } from './authContext'
@@ -96,9 +96,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return true
   }, [queryClient, showToast])
 
+  const updateUser = useCallback((user: User) => {
+    setState((current) =>
+      current.status === 'authenticated' && current.user.id === user.id
+        ? { status: 'authenticated', user }
+        : current,
+    )
+  }, [])
+
   const value = useMemo<AuthContextValue>(
-    () => ({ state, signIn, signOut }),
-    [state, signIn, signOut],
+    () => ({ state, signIn, signOut, updateUser }),
+    [state, signIn, signOut, updateUser],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

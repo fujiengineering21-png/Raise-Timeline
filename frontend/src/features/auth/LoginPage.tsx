@@ -114,7 +114,7 @@ export function LoginPage() {
           }}
         />
         {formError && (
-          <p className="mt-4 mb-0 text-sm text-danger" role="alert">
+          <p className="mt-4 mb-0 text-sm text-danger-ink" role="alert">
             {formError}
           </p>
         )}

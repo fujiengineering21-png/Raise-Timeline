@@ -88,7 +88,7 @@ export function PostMenu({ onEdit, onDelete }: PostMenuProps) {
             ref={onEdit ? undefined : firstItemRef}
             type="button"
             role="menuitem"
-            className={`${MENU_ITEM} text-danger`}
+            className={`${MENU_ITEM} text-danger-ink`}
             onClick={() => choose(onDelete)}
           >
             削除

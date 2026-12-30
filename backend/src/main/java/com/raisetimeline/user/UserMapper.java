@@ -20,6 +20,20 @@ public interface UserMapper {
 
     boolean existsByHandle(@Param("handle") String handle);
 
+    /** ユーザーIDから、表の ID を読む。いなければ空。 */
+    Optional<Long> findIdByHandle(@Param("handle") String handle);
+
+    /**
+     * 本人の表示名と自己紹介を直して、直したあとの行を返す（F-21）。いなければ空。
+     *
+     * <p>ユーザーID・メールアドレス・パスワードは直さない（R-605）。
+     */
+    Optional<User> updateProfile(
+            @Param("id") long id,
+            @Param("displayName") String displayName,
+            @Param("bio") String bio,
+            @Param("now") Instant now);
+
     /**
      * パスワードを比べる前に、ログインを1回試すぶんを先に数える（R-110）。
      *
