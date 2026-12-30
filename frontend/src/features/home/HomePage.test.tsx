@@ -123,7 +123,7 @@ describe('S-03 タイムライン：一覧', () => {
 })
 
 describe('S-03 タイムライン：タブ', () => {
-  it('「フォロー中」を押すと、そのタブを読み、空なら案内と押せない「ユーザーを探す」を出す', async () => {
+  it('「フォロー中」を押すと、そのタブを読み、空なら案内と「ユーザーを探す」（検索へのリンク）を出す', async () => {
     const calls = serveTimeline([])
     const user = await openHome()
     await screen.findByText('まだ投稿がありません。最初の投稿をしてみましょう')
@@ -131,10 +131,7 @@ describe('S-03 タイムライン：タブ', () => {
     await user.click(screen.getByRole('tab', { name: 'フォロー中' }))
 
     expect(await screen.findByText('フォローした人の投稿がここに出ます')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'ユーザーを探す' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
+    expect(screen.getByRole('link', { name: 'ユーザーを探す' })).toHaveAttribute('href', '/search')
     expect(screen.getByRole('tab', { name: 'フォロー中' })).toHaveAttribute('aria-selected', 'true')
     expect(calls.at(-1)?.get('tab')).toBe('following')
     expect(localStorage.getItem(TAB_STORAGE_KEY)).toBe('following')
@@ -277,7 +274,7 @@ describe('S-03 タイムライン：投稿の見せ方（R-208・R-305）', () =
 })
 
 describe('画面の枠（画面設計 3.1）', () => {
-  it('メニューに、自分の表示名と @ID を出す。検索は押せない。プロフィールは自分の画面へ', async () => {
+  it('メニューに、自分の表示名と @ID を出す。検索は検索の画面へ。プロフィールは自分の画面へ', async () => {
     serveTimeline([])
     await openHome()
 
@@ -288,7 +285,7 @@ describe('画面の枠（画面設計 3.1）', () => {
       'aria-current',
       'page',
     )
-    expect(within(nav).getByRole('link', { name: '検索' })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(nav).getByRole('link', { name: '検索' })).toHaveAttribute('href', '/search')
     expect(within(nav).getByRole('link', { name: 'プロフィール' })).toHaveAttribute(
       'href',
       '/users/taro',

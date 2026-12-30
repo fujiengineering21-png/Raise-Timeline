@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate, Route, Routes, useParams } from 'react-router'
+import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router'
 import { AppLayout } from './components/AppLayout'
 import { LoginPage } from './features/auth/LoginPage'
 import { GuestOnly, RequireAuth } from './features/auth/RouteGuards'
@@ -10,6 +10,8 @@ import { FollowListPage } from './features/profile/FollowListPage'
 import type { FollowKind } from './features/profile/profileApi'
 import { ProfileEditPage } from './features/profile/ProfileEditPage'
 import { ProfilePage } from './features/profile/ProfilePage'
+import { SearchPage } from './features/search/SearchPage'
+import { SEARCH_PATH } from './features/search/searchPath'
 
 /** ログインした人だけが開ける、左のメニューつきの画面 */
 function Protected({ children }: { children: ReactNode }) {
@@ -29,6 +31,16 @@ function ProfileRoute() {
 function FollowListRoute({ kind }: { kind: FollowKind }) {
   const handle = useParams().handle ?? ''
   return <FollowListPage key={handle} handle={handle} kind={kind} />
+}
+
+/**
+ * 住所の言葉（?q=）ごとに、検索の画面を作り直す。
+ * 戻るボタンで前の言葉に戻ったとき、入力欄と結果を、その言葉のものにする（R-808）
+ */
+function SearchRoute() {
+  const [params] = useSearchParams()
+  const q = params.get('q') ?? ''
+  return <SearchPage key={q} q={q} />
 }
 
 /** 住所と画面の対応（画面設計 2章） */
@@ -88,6 +100,14 @@ export function AppRoutes() {
         element={
           <Protected>
             <FollowListRoute kind="followers" />
+          </Protected>
+        }
+      />
+      <Route
+        path={SEARCH_PATH}
+        element={
+          <Protected>
+            <SearchRoute />
           </Protected>
         }
       />

@@ -232,4 +232,40 @@ class QueryCountIntegrationTest extends ApiIntegrationTest {
                 .andExpect(status().isOk());
         assertThat(sqlCounter.count()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("ユーザー検索：3人でも20人でも、SQL は1回（フォローしているかも同じ SQL で読む）")
+    void searchUsesOneQuery() throws Exception {
+        String taro = signup("taro");
+        signup("hanako");
+        insertFollowees(0, 3);
+
+        int few = searchSqlCount(taro, "user", null);
+        insertFollowees(3, 17);
+        int many = searchSqlCount(taro, "user", null);
+
+        assertThat(few).isEqualTo(1);
+        assertThat(many).isEqualTo(few);
+        // 20人とも、同じ1回の SQL で「taro がフォローしているか」が入っている（偶数番目だけ true）
+        List<Boolean> following =
+                read(searchUsers(taro, "user", null), "$.data.items[*].isFollowing");
+        assertThat(following).hasSize(20);
+        assertThat(following.stream().filter(Boolean::booleanValue).count()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("ユーザー検索：空の言葉・制御文字・1000件より先は、SQL を使わない")
+    void searchSkipsQueryWhenNothingCanMatch() throws Exception {
+        String taro = signup("taro");
+
+        assertThat(searchSqlCount(taro, " @ ", null)).isZero();
+        assertThat(searchSqlCount(taro, "ta\u0000ro", null)).isZero();
+        assertThat(searchSqlCount(taro, "taro", "1001")).isZero();
+    }
+
+    private int searchSqlCount(String token, String q, String offset) throws Exception {
+        sqlCounter.reset();
+        searchUsers(token, q, offset).andExpect(status().isOk());
+        return sqlCounter.count();
+    }
 }

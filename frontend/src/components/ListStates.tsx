@@ -18,18 +18,20 @@ export function Skeletons({ count = 3 }: SkeletonsProps) {
 
 interface ListMessageProps {
   text: string
-  /** あれば「もう一度読み込む」ボタンを出す */
+  /** あれば、読み直すボタンを出す */
   onRetry?: () => void
+  /** 読み直すボタンの文。ふだんは「もう一度読み込む」（検索は「もう一度検索する」） */
+  retryLabel?: string
 }
 
 /** 一覧の案内（空・失敗・終わり）。失敗のときは、読み直すボタンも出す */
-export function ListMessage({ text, onRetry }: ListMessageProps) {
+export function ListMessage({ text, onRetry, retryLabel = 'もう一度読み込む' }: ListMessageProps) {
   return (
     <div className="px-4 py-8 text-center text-muted">
       <p className="mt-0 mb-3">{text}</p>
       {onRetry && (
         <button type="button" className={BUTTON_OUTLINE} onClick={onRetry}>
-          もう一度読み込む
+          {retryLabel}
         </button>
       )}
     </div>

@@ -72,6 +72,23 @@ abstract class ApiIntegrationTest extends DatabaseIntegrationTest {
         return call(method, url, token, null);
     }
 
+    /**
+     * ユーザー検索を呼ぶ。言葉は queryParam で渡すので、空白・%・NUL などもそのまま届く。
+     * q か offset が null なら、その値は送らない。
+     */
+    ResultActions searchUsers(String token, String q, String offset) throws Exception {
+        var request =
+                MockMvcRequestBuilders.get("/api/search/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        if (q != null) {
+            request.queryParam("q", q);
+        }
+        if (offset != null) {
+            request.queryParam("offset", offset);
+        }
+        return mockMvc.perform(request);
+    }
+
     static <T> T read(ResultActions result, String path) throws Exception {
         return JsonPath.read(result.andReturn().getResponse().getContentAsString(), path);
     }

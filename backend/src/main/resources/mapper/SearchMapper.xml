@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  ユーザー検索の SQL（機能定義書 08・DB設計 4.9）。値は必ず #{} で入れる（N-16）。
+  20人分を1回の SQL で読む。人数で回数が増えない（N+1 問題を起こさない）
+-->
+<mapper namespace="com.raisetimeline.search.SearchMapper">
+
+    <resultMap id="searchRowMap" type="com.raisetimeline.search.SearchRow">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="handle" javaType="String"/>
+            <arg column="display_name" javaType="String"/>
+            <arg column="bio" javaType="String"/>
+            <arg column="icon_key" javaType="String"/>
+            <arg column="following_by_me" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <!--
+      - 探す場所はユーザーIDと表示名（R-802）。どちらも pg_trgm の GIN 索引を使う（V6）
+        - ユーザーIDは小文字だけなので、小文字にした言葉で LIKE
+        - 表示名は ILIKE（大文字と小文字を区別しない）
+        - % と _ と \ は、Java で \ を付けて逃がしてある（ふつうの文字として探す。AC-806）
+      - 「見ている人がこの人をフォローしているか」は、follows を LEFT JOIN して一緒に読む（DB設計 4.7 と同じ）。
+        (follower_id, followee_id) は重複不可なので、1人につながるのは0か1行。行が増えることはない
+      - 並び順（R-805）：ID がぴったり → ID で始まる → そのほか。同じ組の中は ID の順。
+        ぴったり同じ ID は「ID で始まる」組の中でも先頭に来るが、決まりの3つの組をそのまま書いておく
+        COLLATE "C" で、文字の番号の順にする（見本と同じ。データベースの言語の設定で順番が変わらない）
+      - 続きは「何件目から」（OFFSET。R-807）。続きの位置は1000まで（Java で止める）。
+        1000 のときは1001〜1020件目を読むので、出るのは最大1020件
+    -->
+    <select id="search" resultMap="searchRowMap">
+        SELECT u.id, u.handle, u.display_name, u.bio, u.icon_key,
+               mine.follower_id IS NOT NULL AS following_by_me
+        FROM users u
+        LEFT JOIN follows mine ON mine.follower_id = #{viewerId} AND mine.followee_id = u.id
+        WHERE u.handle LIKE #{contains} ESCAPE '\'
+           OR u.display_name ILIKE #{contains} ESCAPE '\'
+        ORDER BY
+            CASE
+                WHEN u.handle = #{word} THEN 0
+                WHEN u.handle LIKE #{prefix} ESCAPE '\' THEN 1
+                ELSE 2
+            END,
+            u.handle COLLATE "C"
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

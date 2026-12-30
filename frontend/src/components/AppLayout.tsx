@@ -2,29 +2,14 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../features/auth/useAuth'
 import { userPath } from '../features/profile/userPath'
+import { SEARCH_PATH } from '../features/search/searchPath'
 import { Avatar } from './Avatar'
 import { type ComposeRequestState } from './composeRequest'
 import { BUTTON_PRIMARY, ICON_BUTTON } from './buttonStyles'
-import { Icon, type IconName } from './icons'
+import { Icon } from './icons'
 
 const NAV_ITEM =
   'flex items-center gap-4 rounded-full p-2.5 text-[19px] text-ink no-underline sm:p-3 lg:px-3'
-
-/** まだ作っていない画面（検索 S-10）。見た目だけ出し、押せなくする */
-function UnavailableNavItem({ icon, label }: { icon: IconName; label: string }) {
-  return (
-    <span
-      role="link"
-      aria-disabled="true"
-      aria-label={label}
-      title={`${label}（これから作ります）`}
-      className={`${NAV_ITEM} cursor-default opacity-50`}
-    >
-      <Icon name={icon} size={26} />
-      <span className="hidden lg:inline">{label}</span>
-    </span>
-  )
-}
 
 interface AppLayoutProps {
   children: ReactNode
@@ -90,7 +75,16 @@ export function AppLayout({ children }: AppLayoutProps) {
           <Icon name="home" size={26} />
           <span className="hidden lg:inline">ホーム</span>
         </NavLink>
-        <UnavailableNavItem icon="search" label="検索" />
+        <NavLink
+          to={SEARCH_PATH}
+          aria-label="検索"
+          className={({ isActive }) =>
+            `${NAV_ITEM} hover:bg-hover ${isActive ? 'font-extrabold' : ''}`
+          }
+        >
+          <Icon name="search" size={26} />
+          <span className="hidden lg:inline">検索</span>
+        </NavLink>
         {user && (
           <NavLink
             to={userPath(user.handle)}

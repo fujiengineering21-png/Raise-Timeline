@@ -10,8 +10,10 @@ import {
   setFollowResult,
   userFeedKey,
   followListKey,
+  userSearchKey,
 } from './profileQuery'
 import type { FollowPage } from './profileApi'
+import type { SearchPage } from '../search/searchApi'
 
 function feedOf(...ids: number[]): Feed {
   return {
@@ -67,5 +69,19 @@ describe('フォローの覚えている値', () => {
     })
     const list = client.getQueryData<{ pages: FollowPage[] }>(followListKey('taro', 'following'))
     expect(list?.pages[0]?.items.map((item) => item.isFollowing)).toEqual([true, false])
+  })
+
+  it('検索の結果（S-10）の行からも読み、返事を入れる（AC-808）', async () => {
+    const client = createQueryClient({ retry: false })
+    const page: SearchPage = { items: [makeRow(7), makeRow(8)], nextOffset: null }
+    client.setQueryData(userSearchKey('user'), { pages: [page], pageParams: [0] })
+    expect(knownFollowing(client, 'user7')).toBe(false)
+
+    await setFollowResult(client, 'user7', { following: true, followerCount: 1 })
+
+    expect(knownFollowing(client, 'user7')).toBe(true)
+    const found = client.getQueryData<{ pages: SearchPage[] }>(userSearchKey('user'))
+    expect(found?.pages[0]?.items.map((item) => item.isFollowing)).toEqual([true, false])
+    expect(found?.pages[0]?.nextOffset).toBeNull()
   })
 })

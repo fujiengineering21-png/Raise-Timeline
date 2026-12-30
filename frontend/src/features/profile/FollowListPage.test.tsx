@@ -118,16 +118,13 @@ describe('S-09 一覧：行から移る', () => {
 })
 
 describe('S-09 一覧：空・読めないとき（07 の6章）', () => {
-  it('フォロー中が0人なら「まだだれもフォローしていません」と、押せない「ユーザーを探す」', async () => {
+  it('フォロー中が0人なら「まだだれもフォローしていません」と「ユーザーを探す」', async () => {
     serveProfiles({ jiro: makeProfile() })
     serveFollowList('following', [])
     await openPage('/users/jiro/following', '次郎')
 
     expect(await screen.findByText('まだだれもフォローしていません')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'ユーザーを探す' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
+    expect(screen.getByRole('link', { name: 'ユーザーを探す' })).toHaveAttribute('href', '/search')
   })
 
   it('フォロワーが0人なら「まだフォロワーはいません」', async () => {
