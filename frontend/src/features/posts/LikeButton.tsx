@@ -57,8 +57,6 @@ export function LikeButton({ post }: LikeButtonProps) {
   const { mutate } = useMutation({
     mutationKey: key,
     scope: { id: likeScope(userId, post.id) },
-    // 通信が切れていても、待たずに送って失敗させる（元の見た目に戻して知らせる。AC-407）
-    networkMode: 'always',
     mutationFn: sendLike,
     onSuccess: (result, variables, _onMutateResult, context) =>
       saveLike(result, variables, context.client),

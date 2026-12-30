@@ -68,8 +68,6 @@ export function FollowButton({ handle, following }: FollowButtonProps) {
   const { mutate } = useMutation({
     mutationKey: followKey(userId, handle),
     scope: { id: followScope(userId, handle) },
-    // 通信が切れていても、待たずに送って失敗させる（元の見た目に戻して知らせる）
-    networkMode: 'always',
     mutationFn: sendFollow,
     onSuccess: (result, variables, _onMutateResult, context) =>
       saveFollow(result, variables, context.client),
