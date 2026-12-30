@@ -90,16 +90,18 @@ class SearchIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-806：% や _ で探しても全員は出ない（ふつうの文字として探す）")
+    @DisplayName("AC-806：% や _ や \\ で探しても全員は出ない（ふつうの文字として探す）")
     void treatsWildcardsAsPlainText() throws Exception {
         String me = signup("viewer");
         insertUser("taro", "太郎");
         insertUser("jiro_1", "次郎");
         insertUser("hanako", "100%の花子");
+        insertUser("saburo", "a\\b");
 
         assertThat(handles(search(me, "%"))).containsExactly("hanako");
         assertThat(handles(search(me, "_"))).containsExactly("jiro_1");
-        assertThat(handles(search(me, "\\"))).isEmpty();
+        // \ を逃がさないと「% で終わる名前」を探すことになり、だれも出ない。逃がせば saburo だけが出る
+        assertThat(handles(search(me, "\\"))).containsExactly("saburo");
     }
 
     @Test
