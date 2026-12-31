@@ -112,7 +112,7 @@ export function AppLayout({ children }: AppLayoutProps) {
         <div className="flex items-center gap-2 sm:mt-auto sm:flex-col sm:p-1 lg:flex-row lg:p-2.5">
           {user && (
             <div className="hidden min-w-0 flex-1 items-center gap-2.5 sm:flex">
-              <Avatar />
+              <Avatar src={user.iconUrl} />
               <span className="hidden min-w-0 flex-col leading-tight lg:flex">
                 <span className="truncate font-bold">{user.displayName}</span>
                 <span className="truncate text-muted">@{user.handle}</span>

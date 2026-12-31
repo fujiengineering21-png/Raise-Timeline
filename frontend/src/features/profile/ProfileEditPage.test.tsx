@@ -74,13 +74,15 @@ describe('S-08 編集：最初の見た目', () => {
     expect(document.title).toBe('プロフィールを編集 / Raise Timeline')
   })
 
-  it('アイコンの欄は、人型のアイコンと押せない2つのボタン（これから作ります）', async () => {
+  it('アイコンの欄は「画像を変える」と説明の文。アイコンがなければ「外す」は押せない', async () => {
     await openEdit()
 
-    expect(screen.getByRole('button', { name: '画像を変える' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '画像を変える' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '外す' })).toBeDisabled()
-    expect(screen.getByText('これから作ります')).toBeInTheDocument()
-    expect(screen.queryByText(/5MB/)).toBeNull()
+    expect(
+      screen.getByText('画像は JPEG・PNG・WebP、5MBまで。真ん中を正方形に切り取ります'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('これから作ります')).toBeNull()
   })
 
   it('残りの字数を出す（表示名50字・自己紹介160字）', async () => {

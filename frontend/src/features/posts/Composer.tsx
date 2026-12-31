@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type KeyboardEvent,
-  type Ref,
-} from 'react'
+import { useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { ApiError, isConnectionOrServerFailure } from '../../api/client'
 import { Avatar } from '../../components/Avatar'
 import {
@@ -17,8 +9,9 @@ import {
 } from '../../components/buttonStyles'
 import { counterClass } from '../../components/counterStyle'
 import { Icon } from '../../components/icons'
-import { useToast } from '../../components/useToast'
-import { checkImageFile, IMAGE_ACCEPT, KEEP_IMAGE, type ImageChange } from '../../lib/imageFile'
+import { usePickedImage } from '../../components/usePickedImage'
+import { IMAGE_ACCEPT, KEEP_IMAGE, type ImageChange } from '../../lib/imageFile'
+import { useAuth } from '../auth/useAuth'
 import {
   BODY_CONTROL_MESSAGE,
   BODY_MAX,
@@ -54,16 +47,10 @@ interface ComposerProps {
   initialImageUrl?: string | null
   /** 何か変えるまで送れなくする（編集のとき。S-05） */
   requireChange?: boolean
-  /** 左に自分のアイコンを出す（S-03） */
+  /** 左に自分のアイコンを出す（S-03・S-04） */
   showAvatar?: boolean
   /** 「キャンセル」ボタンを出す（S-05） */
   onCancel?: () => void
-}
-
-/** 選んだ画像と、見本に出すための仮の住所（object URL） */
-interface PickedImage {
-  file: File
-  url: string
 }
 
 /** 画像を保存できなかった（S3 の不具合など。503）。03 の6章の文を、そのまま出す */
@@ -100,32 +87,17 @@ export function Composer({
   showAvatar = false,
   onCancel,
 }: ComposerProps) {
-  const showToast = useToast()
+  const { state } = useAuth()
+  const ownIcon = state.status === 'authenticated' ? state.user.iconUrl : null
   const [value, setValue] = useState(initialBody)
-  const [picked, setPicked] = useState<PickedImage | null>(null)
+  const image = usePickedImage('post')
+  const { picked, checking: checkingImage } = image
   // 最初の画像を「×」で外したか（編集のとき）
   const [removedInitial, setRemovedInitial] = useState(false)
-  const [checkingImage, setCheckingImage] = useState(false)
   const [sending, setSending] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const mountedRef = useRef(true)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
-
-  // 選び直した・外した・送れた・閉じたときに、前の仮の住所を片付ける
-  useEffect(() => {
-    if (!picked) {
-      return
-    }
-    return () => URL.revokeObjectURL(picked.url)
-  }, [picked])
 
   const shownImage = picked?.url ?? (removedInitial ? null : initialImageUrl)
   const imageChange: ImageChange = picked
@@ -154,7 +126,7 @@ export function Composer({
   const message = serverError ?? (problem === BODY_CONTROL_MESSAGE ? problem : null)
 
   const clearImage = () => {
-    setPicked(null)
+    image.clear()
     setRemovedInitial(false)
   }
 
@@ -180,29 +152,8 @@ export function Composer({
     )
   }
 
-  const chooseImage = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    // 同じファイルをもう一度選んでも、選んだことが分かるように空に戻す
-    event.target.value = ''
-    if (!file) {
-      return
-    }
-    setCheckingImage(true)
-    const imageProblem = await checkImageFile(file, 'post')
-    if (!mountedRef.current) {
-      return
-    }
-    setCheckingImage(false)
-    if (imageProblem) {
-      showToast(imageProblem)
-      return
-    }
-    setPicked({ file, url: URL.createObjectURL(file) })
-    setServerError(null)
-  }
-
   const removeImage = () => {
-    setPicked(null)
+    image.clear()
     setRemovedInitial(true)
     setServerError(null)
   }
@@ -220,7 +171,7 @@ export function Composer({
 
   return (
     <div className="flex gap-3 px-4 py-3">
-      {showAvatar && <Avatar />}
+      {showAvatar && <Avatar src={ownIcon} />}
       <div className="min-w-0 flex-1">
         <textarea
           ref={textareaRef}
@@ -282,7 +233,13 @@ export function Composer({
                 tabIndex={-1}
                 aria-hidden="true"
                 data-testid="image-input"
-                onChange={(event) => void chooseImage(event)}
+                onChange={(event) => {
+                  void image.choose(event).then((ok) => {
+                    if (ok) {
+                      setServerError(null)
+                    }
+                  })
+                }}
               />
             </>
           )}

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
+  getCurrentUserId,
   isConnectionOrServerFailure,
   refreshSession,
   setAccessToken,
@@ -10,9 +11,10 @@ import {
 } from '../../api/client'
 import type { AuthResponse, User } from '../../api/schemas'
 import { useToast } from '../../components/useToast'
+import { onImageRefresh } from '../../lib/imageRefresh'
 import { ACCOUNT_SWITCHED, CONNECTION_FAILED, LOGOUT_FAILED } from '../../lib/messages'
 import { AuthContext, type AuthContextValue, type AuthState } from './authContext'
-import { logout } from './authApi'
+import { fetchMe, logout } from './authApi'
 
 interface AuthProviderProps {
   children: ReactNode
@@ -103,6 +105,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
         : current,
     )
   }, [])
+
+  // 自分のアイコンの住所も15分で切れる。画像が読めずに住所を読み直すときは、自分の情報も読み直す
+  // （左のメニューと入力欄のアイコン）。読めなくても、今のアイコンのまま（人型に替わる）にする
+  useEffect(
+    () =>
+      onImageRefresh(() => {
+        if (getCurrentUserId() === null) {
+          return
+        }
+        fetchMe().then(updateUser, () => undefined)
+      }),
+    [updateUser],
+  )
 
   const value = useMemo<AuthContextValue>(
     () => ({ state, signIn, signOut, updateUser }),
