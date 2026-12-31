@@ -1,6 +1,7 @@
 package com.raisetimeline.comment;
 
 import com.raisetimeline.common.ApiException;
+import com.raisetimeline.image.ImageUrls;
 import com.raisetimeline.post.PostMapper;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,9 +27,13 @@ public class CommentService {
 
     private final PostMapper postMapper;
 
-    public CommentService(CommentMapper commentMapper, PostMapper postMapper) {
+    /** 画像のキーから URL を作る（アイコン）。計算だけで、S3 にもデータベースにも聞かない。 */
+    private final ImageUrls imageUrls;
+
+    public CommentService(CommentMapper commentMapper, PostMapper postMapper, ImageUrls imageUrls) {
         this.commentMapper = commentMapper;
         this.postMapper = postMapper;
+        this.imageUrls = imageUrls;
     }
 
     /** 投稿のコメントを、古い順に20件（F-17）。投稿がなければ 404。 */
@@ -43,7 +48,8 @@ public class CommentService {
         Long nextCursor = hasMore ? page.getLast().id() : null;
         // 読んだ結果の形を変えるだけ。この中でデータベースは読まない
         return new CommentPage(
-                page.stream().map(row -> CommentResponse.from(row, viewerId)).toList(), nextCursor);
+                page.stream().map(row -> CommentResponse.from(row, viewerId, imageUrls)).toList(),
+                nextCursor);
     }
 
     /** コメントを書く（F-16）。数も1増やす（R-506）。 */
@@ -57,7 +63,7 @@ public class CommentService {
             throw postNotFound();
         }
         int count = commentMapper.incrementCount(postId).orElseThrow(CommentService::postNotFound);
-        return new CommentCreated(CommentResponse.from(row, userId), count);
+        return new CommentCreated(CommentResponse.from(row, userId, imageUrls), count);
     }
 
     /** 自分のコメントを消す（F-18）。ないものは 404、他の人のものは 403（05 の6章）。 */

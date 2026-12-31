@@ -1,6 +1,7 @@
 package com.raisetimeline.profile;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.raisetimeline.image.ImageUrls;
 import java.time.Instant;
 
 /**
@@ -20,7 +21,7 @@ public record ProfileResponse(
     /**
      * プロフィールの人。
      *
-     * @param iconUrl アイコンの URL。アイコン画像の回まで、いつも null（画面は人型のアイコンを出す）
+     * @param iconUrl アイコンの URL（署名付き）。アイコンがなければ null（画面は人型のアイコンを出す）
      * @param createdAt 登録した時刻（「2026年12月から利用」）
      */
     public record ProfileUser(
@@ -31,14 +32,14 @@ public record ProfileResponse(
             String iconUrl,
             Instant createdAt) {}
 
-    static ProfileResponse from(ProfileRow row, long viewerId) {
+    static ProfileResponse from(ProfileRow row, long viewerId, ImageUrls urls) {
         return new ProfileResponse(
                 new ProfileUser(
                         row.id(),
                         row.handle(),
                         row.displayName(),
                         row.bio(),
-                        null,
+                        urls.urlOf(row.iconKey()),
                         row.createdAt()),
                 row.id() == viewerId,
                 row.followingByMe(),

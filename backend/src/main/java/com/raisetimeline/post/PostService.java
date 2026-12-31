@@ -5,7 +5,6 @@ import com.raisetimeline.image.ImageKind;
 import com.raisetimeline.image.ImageService;
 import java.time.Clock;
 import java.util.List;
-import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,7 +104,7 @@ public class PostService {
     /** 投稿する（F-09・R-304）。画像は1枚まで。なければ null。 */
     public PostResponse create(long userId, PostRequest request, MultipartFile image) {
         String key = ImageService.isPresent(image) ? images.save(image, ImageKind.POST) : null;
-        return removingOnFailure(
+        return images.removingOnFailure(
                 key,
                 () ->
                         transaction.execute(status ->
@@ -124,15 +123,12 @@ public class PostService {
             PostRequest request,
             MultipartFile image,
             boolean removeImage) {
-        boolean replace = ImageService.isPresent(image);
-        if (replace && removeImage) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "画像を付けるのと外すのは、一緒にできません");
-        }
+        boolean replace = ImageService.isReplacing(image, removeImage);
         ensureOwner(userId, postId);
         boolean changeImage = replace || removeImage;
         String newKey = replace ? images.save(image, ImageKind.POST) : null;
         Edited edited =
-                removingOnFailure(
+                images.removingOnFailure(
                         newKey,
                         () ->
                                 transaction.execute(status ->
@@ -173,16 +169,6 @@ public class PostService {
                         postMapper.delete(postId, userId).orElseThrow(PostService::notFound));
         if (deleted != null) {
             images.deleteQuietly(deleted.imageKey());
-        }
-    }
-
-    /** データベースの操作が失敗したら、先に S3 に置いた画像を消してから、失敗を伝える。 */
-    private <T> T removingOnFailure(String uploadedKey, Supplier<T> work) {
-        try {
-            return work.get();
-        } catch (RuntimeException e) {
-            images.deleteQuietly(uploadedKey);
-            throw e;
         }
     }
 

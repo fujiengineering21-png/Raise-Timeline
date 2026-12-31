@@ -2,6 +2,7 @@ package com.raisetimeline.image;
 
 import com.raisetimeline.common.ApiException;
 import java.io.IOException;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,8 @@ public class ImageService implements ImageUrls {
 
     static final String SAVE_FAILED_MESSAGE = "画像を保存できませんでした。もう一度お試しください";
 
+    static final String BOTH_CHANGES_MESSAGE = "画像を付けるのと外すのは、一緒にできません";
+
     private static final Logger log = LoggerFactory.getLogger(ImageService.class);
 
     private final ImageProcessor processor;
@@ -33,6 +36,19 @@ public class ImageService implements ImageUrls {
     /** 画像が届いたか。空のファイルは、届かなかったのと同じにする。 */
     public static boolean isPresent(MultipartFile file) {
         return file != null && !file.isEmpty();
+    }
+
+    /**
+     * 画像を付ける（差し替える）頼みか。付けるのと外すのを同時に頼まれたら、400 で断る。
+     *
+     * @param remove 外す頼み（removeImage・removeIcon）
+     */
+    public static boolean isReplacing(MultipartFile file, boolean remove) {
+        boolean replace = isPresent(file);
+        if (replace && remove) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", BOTH_CHANGES_MESSAGE);
+        }
+        return replace;
     }
 
     /** 画像を確かめて作り直し、S3 に置いて、キーを返す。 */
@@ -58,6 +74,19 @@ public class ImageService implements ImageUrls {
             storage.delete(key);
         } catch (RuntimeException e) {
             log.warn("画像を消せませんでした。S3 に残っています（キー {}）", key, e);
+        }
+    }
+
+    /**
+     * データベースの操作（work）が失敗したら、先に S3 に置いた画像を消してから、失敗を伝える。
+     * 置いた画像がなければ（uploadedKey が null）、消さずに伝える。
+     */
+    public <T> T removingOnFailure(String uploadedKey, Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (RuntimeException e) {
+            deleteQuietly(uploadedKey);
+            throw e;
         }
     }
 

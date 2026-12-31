@@ -46,6 +46,52 @@ class ImageServiceTest {
     }
 
     @Test
+    @DisplayName("付けるか：画像があれば true。外すのと一緒なら 400 で断る")
+    void replacingRules() {
+        MultipartFile image = file(TestImages.png(10, 10));
+        MultipartFile empty = file(new byte[0]);
+
+        assertThat(ImageService.isReplacing(image, false)).isTrue();
+        assertThat(ImageService.isReplacing(empty, true)).isFalse();
+        assertThat(ImageService.isReplacing(null, false)).isFalse();
+        assertThatThrownBy(() -> ImageService.isReplacing(image, true))
+                .isInstanceOfSatisfying(
+                        ApiException.class,
+                        ex -> {
+                            assertThat(ex.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                            assertThat(ex.error().code()).isEqualTo("INVALID_BODY");
+                        });
+    }
+
+    @Test
+    @DisplayName("データベースの操作が失敗したら、置いた画像を消してから、同じ失敗を伝える")
+    void removesUploadOnFailure() {
+        String key = service.save(file(TestImages.png(10, 10)), ImageKind.ICON);
+        IllegalStateException failure = new IllegalStateException("データベースの失敗");
+
+        assertThatThrownBy(() ->
+                        service.removingOnFailure(
+                                key,
+                                () -> {
+                                    throw failure;
+                                }))
+                .isSameAs(failure);
+        assertThat(storage.keys()).isEmpty();
+        assertThat(storage.deletedKeys()).containsExactly(key);
+
+        // うまくいったら消さない。置いた画像がない（null）ときも、そのまま伝える
+        assertThat(service.removingOnFailure(null, () -> "ok")).isEqualTo("ok");
+        assertThatThrownBy(() ->
+                        service.removingOnFailure(
+                                null,
+                                () -> {
+                                    throw failure;
+                                }))
+                .isSameAs(failure);
+        assertThat(storage.deletedKeys()).containsExactly(key);
+    }
+
+    @Test
     @DisplayName("S3 に置けなかったら 503。投稿やプロフィールは保存しない（呼ぶ側が止まる）")
     void storageFailureIs503() {
         storage.failPuts(true);

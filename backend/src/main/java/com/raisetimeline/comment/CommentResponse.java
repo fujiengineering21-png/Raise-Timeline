@@ -1,5 +1,6 @@
 package com.raisetimeline.comment;
 
+import com.raisetimeline.image.ImageUrls;
 import com.raisetimeline.post.PostResponse;
 import java.time.Instant;
 
@@ -11,12 +12,15 @@ import java.time.Instant;
 public record CommentResponse(
         long id, PostResponse.Author author, String body, Instant createdAt, boolean mine) {
 
-    static CommentResponse from(CommentRow row, long viewerId) {
+    /** 書いた人のアイコンは、読むたびに users を JOIN したキーから作る（変えたら過去の分も新しくなる。AC-605）。 */
+    static CommentResponse from(CommentRow row, long viewerId, ImageUrls urls) {
         return new CommentResponse(
                 row.id(),
-                // アイコンはプロフィールの回まで null（画面は人型のアイコンを出す）
                 new PostResponse.Author(
-                        row.userId(), row.authorHandle(), row.authorDisplayName(), null),
+                        row.userId(),
+                        row.authorHandle(),
+                        row.authorDisplayName(),
+                        urls.urlOf(row.authorIconKey())),
                 row.body(),
                 row.createdAt(),
                 row.userId() == viewerId);

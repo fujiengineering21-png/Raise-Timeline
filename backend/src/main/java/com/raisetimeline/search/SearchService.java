@@ -2,6 +2,7 @@ package com.raisetimeline.search;
 
 import com.raisetimeline.follow.FollowUserResponse;
 import com.raisetimeline.follow.FollowUserResponse.FollowUser;
+import com.raisetimeline.image.ImageUrls;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -26,8 +27,12 @@ public class SearchService {
 
     private final SearchMapper searchMapper;
 
-    public SearchService(SearchMapper searchMapper) {
+    /** 画像のキーから URL を作る（アイコン）。計算だけで、S3 にもデータベースにも聞かない。 */
+    private final ImageUrls imageUrls;
+
+    public SearchService(SearchMapper searchMapper, ImageUrls imageUrls) {
         this.searchMapper = searchMapper;
+        this.imageUrls = imageUrls;
     }
 
     /**
@@ -61,9 +66,14 @@ public class SearchService {
     }
 
     /** 行の形はフォローの一覧と同じ（R-806）。アイコンの URL は、画像の回まで null。 */
-    private static FollowUserResponse toResponse(SearchRow row, long viewerId) {
+    private FollowUserResponse toResponse(SearchRow row, long viewerId) {
         return new FollowUserResponse(
-                new FollowUser(row.id(), row.handle(), row.displayName(), row.bio(), null),
+                new FollowUser(
+                        row.id(),
+                        row.handle(),
+                        row.displayName(),
+                        row.bio(),
+                        imageUrls.urlOf(row.iconKey())),
                 row.id() == viewerId,
                 row.followingByMe());
     }

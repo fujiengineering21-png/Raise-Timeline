@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.raisetimeline.image.TestImages;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockMultipartFile;
 
 /**
  * N+1 問題の見張り（DB設計 4.3〜4.6）。
@@ -255,6 +258,33 @@ class QueryCountIntegrationTest extends ApiIntegrationTest {
         sqlCounter.reset();
         call(HttpMethod.PUT, "/api/users/me", taro, "{\"displayName\":\"太郎\",\"bio\":\"\"}")
                 .andExpect(status().isOk());
+        assertThat(sqlCounter.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("アイコンを変える・外すときは、SQL 2回（古いアイコンを読んで押さえる＋直す）。URL は計算で作る")
+    void iconChangeUsesTwoQueries() throws Exception {
+        String taro = signup("taro");
+        Map<String, String> fields = Map.of("displayName", "太郎", "bio", "");
+        MockMultipartFile icon = file("icon", TestImages.png(50, 50), "icon.png", "image/png");
+
+        sqlCounter.reset();
+        upload(HttpMethod.PUT, "/api/users/me", taro, fields, icon).andExpect(status().isOk());
+        assertThat(sqlCounter.count()).isEqualTo(2);
+
+        sqlCounter.reset();
+        upload(
+                        HttpMethod.PUT,
+                        "/api/users/me",
+                        taro,
+                        Map.of("displayName", "太郎", "bio", "", "removeIcon", "true"),
+                        null)
+                .andExpect(status().isOk());
+        assertThat(sqlCounter.count()).isEqualTo(2);
+
+        // アイコンに触れなければ、今までどおり1回
+        sqlCounter.reset();
+        upload(HttpMethod.PUT, "/api/users/me", taro, fields, null).andExpect(status().isOk());
         assertThat(sqlCounter.count()).isEqualTo(1);
     }
 

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.raisetimeline.common.ApiException;
 import com.raisetimeline.config.AuthProperties;
 import com.raisetimeline.config.JwtConfig;
+import com.raisetimeline.image.FakeImageStorage;
 import com.raisetimeline.user.NewUser;
 import com.raisetimeline.user.User;
 import com.raisetimeline.user.UserMapper;
@@ -65,7 +66,14 @@ class AuthServiceTest {
         when(refreshTokens.issue(anyLong())).thenReturn(REFRESH);
         // 期限の確認も、テストの時刻（NOW）で行う
         decoder = JwtConfig.decoder(key, clock);
-        service = new AuthService(mapper, encoder, jwtService, refreshTokens, clock);
+        service =
+                new AuthService(
+                        mapper,
+                        encoder,
+                        jwtService,
+                        refreshTokens,
+                        clock,
+                        iconKey -> iconKey == null ? null : FakeImageStorage.urlOf(iconKey));
     }
 
     private User user(String rawPassword, int failures, Instant lockedUntil) {
