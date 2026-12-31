@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { request } from '../../api/client'
+import { request, UPLOAD_TIMEOUT_MS } from '../../api/client'
+import { imageForm, KEEP_IMAGE, type ImageChange } from '../../lib/imageFile'
 
 /** タイムラインのタブ（機能定義書 02 の5章）。サーバーへは、この名前のまま送る */
 export type TimelineTab = 'all' | 'following'
@@ -9,7 +10,7 @@ export const authorSchema = z.object({
   id: z.number(),
   handle: z.string(),
   displayName: z.string(),
-  /** アイコンの住所。まだ作っていない（プロフィールの回）。ないときは人型のアイコンを出す */
+  /** アイコンの住所（署名付き URL。15分で切れる）。ないときは人型のアイコンを出す（R-606） */
   iconUrl: z.string().nullish(),
 })
 
@@ -18,7 +19,7 @@ export const postSchema = z.object({
   id: z.number(),
   author: authorSchema,
   body: z.string(),
-  /** 画像の住所。画像の回まで、いつも来ない */
+  /** 画像の住所（署名付き URL。15分で切れる）。画像がなければ来ない（R-304） */
   imageUrl: z.string().nullish(),
   likeCount: z.number(),
   commentCount: z.number(),
@@ -63,14 +64,44 @@ export async function fetchHasNew(tab: TimelineTab, since: number): Promise<bool
   return result.hasNew
 }
 
-/** 投稿する（POST /api/posts） */
-export function createPost(body: string): Promise<Post> {
-  return request('/api/posts', postSchema, { method: 'POST', body: { body }, auth: true })
+/** 画像の項目の名前（サーバーの PostController と同じ） */
+const IMAGE_FIELD = 'image'
+const REMOVE_IMAGE_FIELD = 'removeImage'
+
+/**
+ * 投稿する（POST /api/posts）。
+ * 画像があれば、本文と一緒に multipart/form-data で送る（R-304）。なければ JSON で送る
+ */
+export function createPost(body: string, image: File | null = null): Promise<Post> {
+  if (image === null) {
+    return request('/api/posts', postSchema, { method: 'POST', body: { body }, auth: true })
+  }
+  return request('/api/posts', postSchema, {
+    method: 'POST',
+    body: imageForm({ body }, { type: 'replace', file: image }, IMAGE_FIELD, REMOVE_IMAGE_FIELD),
+    auth: true,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  })
 }
 
-/** 自分の投稿の本文を直す（PUT /api/posts/{id}） */
-export function updatePost(id: number, body: string): Promise<Post> {
-  return request(`/api/posts/${id}`, postSchema, { method: 'PUT', body: { body }, auth: true })
+/**
+ * 自分の投稿を直す（PUT /api/posts/{id}。R-307）。
+ * 画像を変えないときは JSON。付ける・差し替える・外すときは multipart/form-data で送る
+ */
+export function updatePost(
+  id: number,
+  body: string,
+  change: ImageChange = KEEP_IMAGE,
+): Promise<Post> {
+  if (change.type === 'keep') {
+    return request(`/api/posts/${id}`, postSchema, { method: 'PUT', body: { body }, auth: true })
+  }
+  return request(`/api/posts/${id}`, postSchema, {
+    method: 'PUT',
+    body: imageForm({ body }, change, IMAGE_FIELD, REMOVE_IMAGE_FIELD),
+    auth: true,
+    timeoutMs: change.type === 'replace' ? UPLOAD_TIMEOUT_MS : undefined,
+  })
 }
 
 /** 自分の投稿を消す（DELETE /api/posts/{id}）。返事は中身なし（204） */

@@ -342,7 +342,9 @@ describe('編集する（F-10・S-05）', () => {
 
     await chooseMenu(user, '編集')
     const dialog = screen.getByRole('dialog', { name: '投稿を編集' })
-    // 選べるのは「閉じる」・本文・キャンセル（保存は押せない）
+    // 選べるのは「閉じる」・本文・画像を選ぶ・キャンセル（保存は押せない）
+    await user.tab()
+    expect(within(dialog).getByRole('button', { name: '画像を選ぶ' })).toHaveFocus()
     await user.tab()
     expect(within(dialog).getByRole('button', { name: 'キャンセル' })).toHaveFocus()
     await user.tab()

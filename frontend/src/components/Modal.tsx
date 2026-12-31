@@ -4,8 +4,9 @@ import { createPortal } from 'react-dom'
 /** 開いているモーダルの順番。重なっているときは、いちばん上だけが Esc・Tab に反応する */
 const openStack: symbol[] = []
 
+/** Tab で選べる所。隠したファイルの欄（画像を選ぶ。ボタンから開く）は入れない */
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'button:not([disabled]), [href], input:not([disabled]):not([hidden]):not([tabindex="-1"]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 interface ModalProps {
   /** 読み上げで伝える名前 */
@@ -20,11 +21,13 @@ interface ModalProps {
   initialFocusSelector?: string
   /** 枠の見た目（大きさ・角の丸み） */
   className?: string
+  /** 枠を白くしない（画像を大きく出すとき。見本の .image-viewer） */
+  bare?: boolean
   children: ReactNode
 }
 
 /**
- * 画面の上に重ねて出す枠（S-05・S-06）。
+ * 画面の上に重ねて出す枠（S-05・S-06・画像を大きく出す）。
  * - Esc で onRequestClose を呼ぶ
  * - Tab の選択を、枠の外に出さない（N-24）
  * - 閉じたら、開く前に選んでいた所へ選択を戻す
@@ -37,6 +40,7 @@ export function Modal({
   initialFocusRef,
   initialFocusSelector,
   className = '',
+  bare = false,
   children,
 }: ModalProps) {
   const boxRef = useRef<HTMLDivElement>(null)
@@ -122,7 +126,7 @@ export function Modal({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`w-full bg-white outline-none ${className}`}
+        className={`outline-none ${bare ? '' : 'w-full bg-white'} ${className}`}
       >
         {children}
       </div>

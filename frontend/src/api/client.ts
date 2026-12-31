@@ -9,6 +9,12 @@ const INVALID_RESPONSE_MESSAGE = 'サーバーから届いたデータの形が�
 /** サーバーの返事を待つ最大の時間（ミリ秒）。過ぎたらあきらめて「サーバーに接続できません」にする */
 export const REQUEST_TIMEOUT_MS = 15_000
 
+/**
+ * 画像を送るときに待つ最大の時間（ミリ秒）。5MB の画像は、遅い回線だと15秒では送り終わらないため長くする。
+ * サーバーは受け取ったあと、画像を作り直して S3 に置くので、その分も待つ
+ */
+export const UPLOAD_TIMEOUT_MS = 60_000
+
 /** ほかのタブと同時に出し直して負けたとき（409）、やり直すまで待つ時間（ミリ秒） */
 export const RACE_RETRY_DELAY_MS = 300
 
@@ -77,9 +83,15 @@ export function setAccountSwitchedHandler(handler: ((user: User) => void) | null
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  /**
+   * 送る中身。ふつうは JSON にして送る。FormData（画像を送る形）なら、そのまま送る。
+   * そのときの Content-Type は、区切りの印を付けてブラウザが決めるので、ここでは付けない
+   */
   body?: unknown
   /** アクセストークンを付けるか。付けた依頼が期限切れで断られたら、出し直してやり直す */
   auth?: boolean
+  /** 返事を待つ最大の時間（ミリ秒）。なければ REQUEST_TIMEOUT_MS */
+  timeoutMs?: number
 }
 
 interface RawResponse {
@@ -93,7 +105,8 @@ async function send(path: string, options: RequestOptions): Promise<RawResponse>
   // テスト（jsdom）でも動くように、相対パスを画面の住所を基準にした完全な URL に直す
   const url = new URL(path, window.location.origin)
   const headers: Record<string, string> = {}
-  if (options.body !== undefined) {
+  const form = options.body instanceof FormData ? options.body : null
+  if (options.body !== undefined && form === null) {
     headers['Content-Type'] = 'application/json'
   }
   if (options.auth && accessToken) {
@@ -101,12 +114,12 @@ async function send(path: string, options: RequestOptions): Promise<RawResponse>
   }
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? REQUEST_TIMEOUT_MS)
   try {
     const response = await fetch(url, {
       method: options.method ?? 'GET',
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       // リフレッシュトークンの Cookie は、同じ住所への依頼にだけ付ける
       credentials: 'same-origin',
       signal: controller.signal,
