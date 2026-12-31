@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { checkImageFile, type ImageKind } from '../lib/imageFile'
+import { checkImageFile, IMAGE_LOAD_FAILED, type ImageKind } from '../lib/imageFile'
 import { useToast } from './useToast'
 
 /** 選んだ画像と、見本に出すための仮の住所（object URL） */
@@ -54,7 +54,8 @@ export function usePickedImage(kind: ImageKind): PickedImageState {
         return false
       }
       setChecking(true)
-      const problem = await checkImageFile(file, kind)
+      // 確かめが思わぬ失敗をしても、「確認中」のまま止めない（点検 L1）
+      const problem = await checkImageFile(file, kind).catch(() => IMAGE_LOAD_FAILED)
       if (!mountedRef.current) {
         return false
       }

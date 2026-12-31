@@ -1,12 +1,14 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ICON } from '../../components/Avatar'
 import { readImageSize } from '../../lib/imageSize'
 import { fail, makePost, myPost, ok } from '../../test/fixtures'
-import { chooseFile, imageFile, stubObjectUrls } from '../../test/images'
+import { chooseFile, imageFile, stubObjectUrls, unreadableFile } from '../../test/images'
 import { server } from '../../test/server'
-import { openHome, postInput, serveTimeline, submitButton } from '../../test/timeline'
+import { intersectAll } from '../../test/intersection'
+import { openHome, postInput, postsDesc, serveTimeline, submitButton } from '../../test/timeline'
+import { NEW_POSTS_CHECK_MS } from '../timeline/useNewPostsCheck'
 
 // jsdom は画像を開けないので、縦横を読む所だけ作り物にする
 vi.mock('../../lib/imageSize', () => ({ readImageSize: vi.fn() }))
@@ -139,6 +141,18 @@ describe('投稿に画像を付ける（R-304・R-305・AC-302）', () => {
     chooseFile(document.body, imageFile('jpeg'))
 
     expect(await screen.findByText('画像を読み込めませんでした')).toBeInTheDocument()
+  })
+
+  it('選んだファイルが途中で読めなくなっても、「確認中」のまま止まらない（点検 L1）', async () => {
+    serveTimeline([])
+    stubObjectUrls()
+    await openHome()
+
+    chooseFile(document.body, unreadableFile())
+
+    expect(await screen.findByText('画像を読み込めませんでした')).toBeInTheDocument()
+    await waitFor(() => expect(imageButton()).toBeEnabled())
+    expect(screen.queryByRole('img', { name: '選んだ画像' })).toBeNull()
   })
 
   it('「×」で外すと、見本を消して仮の住所を片付け、画像なしで送る', async () => {
@@ -457,5 +471,123 @@ describe('画像の住所が切れたとき（15分）', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(calls).toHaveLength(1)
+  })
+})
+
+describe('画像の読み直しと、新しい投稿（点検 中1・R-207）', () => {
+  const NOTICE = '新しい投稿があります'
+
+  beforeEach(() => {
+    // 30秒ごとの確かめだけを、作り物の時計にする（newPostsNotice.test.tsx と同じ）
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    server.use(http.get('/api/timeline/has-new', () => HttpResponse.json(ok({ hasNew: true }))))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function openWithNotice(posts: ReturnType<typeof makePost>[], last = '投稿2') {
+    const calls = serveTimeline(posts)
+    const user = await openHome()
+    await screen.findByText(last)
+    act(() => {
+      vi.advanceTimersByTime(NEW_POSTS_CHECK_MS)
+    })
+    expect(await screen.findByRole('button', { name: NOTICE })).toBeInTheDocument()
+    return { calls, user }
+  }
+
+  it('画像を読み直しても、他の人の新しい投稿は入れず、お知らせも消さない。画像の住所は新しくなる', async () => {
+    const posts = [makePost(2, { imageUrl: OLD_IMAGE }), makePost(1)]
+    const { calls } = await openWithNotice(posts)
+
+    // 開いたあとに、他の人が新しく投稿した。画像の住所も、もう新しくなっている
+    posts.splice(
+      0,
+      1,
+      makePost(3, { body: '他の人の新しい投稿' }),
+      makePost(2, { imageUrl: NEW_IMAGE }),
+    )
+    fireEvent.error(screen.getByRole('img', { name: '次郎さんの投稿画像' }))
+
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    await vi.waitFor(() =>
+      expect(screen.getByRole('img', { name: '次郎さんの投稿画像' })).toHaveAttribute(
+        'src',
+        NEW_IMAGE,
+      ),
+    )
+    expect(screen.queryByText('他の人の新しい投稿')).toBeNull()
+    expect(screen.getByRole('button', { name: NOTICE })).toBeInTheDocument()
+    expect(screen.getByText('投稿1')).toBeInTheDocument()
+  })
+
+  it('自分で上に足した投稿は、画像を読み直したあとも残る', async () => {
+    const posts = [makePost(2, { imageUrl: OLD_IMAGE }), makePost(1)]
+    const { calls, user } = await openWithNotice(posts)
+    posts.unshift(makePost(3, { body: '他の人の新しい投稿' }))
+    server.use(
+      http.post('/api/posts', () => {
+        const mine = myPost(4, { body: '自分の投稿' })
+        posts.unshift(mine)
+        return HttpResponse.json(ok(mine), { status: 201 })
+      }),
+    )
+    await user.type(postInput(), '自分の投稿')
+    await user.click(submitButton())
+    expect(await screen.findByText('自分の投稿')).toBeInTheDocument()
+
+    const before = calls.length
+    fireEvent.error(screen.getByRole('img', { name: '次郎さんの投稿画像' }))
+
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(before))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByText('自分の投稿')).toBeInTheDocument()
+    expect(screen.queryByText('他の人の新しい投稿')).toBeNull()
+    expect(screen.getByRole('button', { name: NOTICE })).toBeInTheDocument()
+  })
+
+  it('開いたあとの新しい投稿が20件を超えても、今の範囲のまま読み直す。続きも元の続きから読む（再点検の中）', async () => {
+    // 開いたときは 22〜3 の20件（続きは 2・1）。22 に画像がある
+    const posts = postsDesc(22, (id) => makePost(id, id === 22 ? { imageUrl: OLD_IMAGE } : {}))
+    const { user } = await openWithNotice(posts, '投稿3')
+
+    // 開いたあとに、他の人が25件投稿し、自分も1件投稿した
+    const others = Array.from({ length: 25 }, (_, index) =>
+      makePost(47 - index, { body: `他の人の新しい投稿${47 - index}` }),
+    )
+    posts.unshift(...others)
+    server.use(
+      http.post('/api/posts', () => {
+        const mine = myPost(48, { body: '自分の投稿' })
+        posts.unshift(mine)
+        return HttpResponse.json(ok(mine), { status: 201 })
+      }),
+    )
+    await user.type(postInput(), '自分の投稿')
+    await user.click(submitButton())
+    expect(await screen.findByText('自分の投稿')).toBeInTheDocument()
+
+    posts[posts.findIndex((post) => post.id === 22)] = makePost(22, { imageUrl: NEW_IMAGE })
+    fireEvent.error(screen.getByRole('img', { name: '次郎さんの投稿画像' }))
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole('img', { name: '次郎さんの投稿画像' })).toHaveAttribute(
+        'src',
+        NEW_IMAGE,
+      ),
+    )
+    expect(screen.getByText('自分の投稿')).toBeInTheDocument()
+    expect(screen.getByText('投稿3')).toBeInTheDocument()
+    expect(screen.queryByText(/他の人の新しい投稿/)).toBeNull()
+    expect(screen.getByRole('button', { name: NOTICE })).toBeInTheDocument()
+
+    // 続きは、元の続き（2・1）。他の人の新しい投稿は入らない
+    act(() => {
+      intersectAll()
+    })
+    expect(await screen.findByText('投稿1')).toBeInTheDocument()
+    expect(screen.queryByText(/他の人の新しい投稿/)).toBeNull()
   })
 })

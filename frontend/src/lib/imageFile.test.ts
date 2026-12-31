@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { imageFile } from '../test/images'
+import { animatedWebpFile, imageFile, stillExtendedWebpFile, unreadableFile } from '../test/images'
 import {
   checkImageFile,
   IMAGE_LOAD_FAILED,
@@ -60,6 +60,20 @@ describe('checkImageFile（選んだ時点で確かめる。03・06 の6章）',
     expect(await checkImageFile(imageFile(), 'post')).toBe(IMAGE_TOO_BIG)
     readSize.mockResolvedValueOnce({ width: 10, height: 4097 })
     expect(await checkImageFile(imageFile(), 'icon')).toBe(IMAGE_TOO_BIG)
+  })
+
+  it('動く WebP は、形式の文で断る。止まった拡張形式の WebP は通す（点検 H1）', async () => {
+    expect(await checkImageFile(animatedWebpFile(), 'post')).toBe(
+      '画像は JPEG・PNG・WebP を選んでください',
+    )
+    expect(await checkImageFile(animatedWebpFile(), 'icon')).toBe(
+      '画像は JPEG・PNG・WebP、5MBまでです',
+    )
+    expect(await checkImageFile(stillExtendedWebpFile(), 'post')).toBeNull()
+  })
+
+  it('選んだあとに中身が読めなくなったら「画像を読み込めませんでした」（点検 L1）', async () => {
+    expect(await checkImageFile(unreadableFile(), 'post')).toBe(IMAGE_LOAD_FAILED)
   })
 
   it('開けない画像（壊れている）は「画像を読み込めませんでした」', async () => {

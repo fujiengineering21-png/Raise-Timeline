@@ -52,17 +52,29 @@ export async function isSupportedImage(file: Blob): Promise<boolean> {
 }
 
 /**
+ * 動く WebP（アニメーション）か。拡張形式（VP8X）の「動く画像」の印を見る。
+ * 動く WebP は使えない（2026-12-31 の点検 H1。サーバーでも断る）
+ */
+export async function isAnimatedWebp(file: Blob): Promise<boolean> {
+  const head = new Uint8Array(await file.slice(0, 21).arrayBuffer())
+  const text = (from: number) => String.fromCharCode(...head.slice(from, from + 4))
+  return text(8) === 'WEBP' && text(12) === 'VP8X' && ((head[20] ?? 0) & 0x02) !== 0
+}
+
+/**
  * 選んだ画像を、送る前に確かめる（選んだ時点で知らせる。03・06 の6章）。
- * 大きさ → 形式 → 開けるか → 縦横 の順。問題がなければ null、あれば画面に出す文
+ * 大きさ → 形式（動く WebP も断る） → 開けるか → 縦横 の順。問題がなければ null、あれば画面に出す文。
+ * 中身が読めない（選んだあとにファイルを移したなど）ときも「画像を読み込めませんでした」を返し、
+ * 失敗を投げない（投げると、画面が「確認中」のまま止まる。点検 L1）
  */
 export async function checkImageFile(file: File, kind: ImageKind): Promise<string | null> {
   if (file.size > IMAGE_MAX_BYTES) {
     return MESSAGES[kind].size
   }
-  if (!(await isSupportedImage(file))) {
-    return MESSAGES[kind].format
-  }
   try {
+    if (!(await isSupportedImage(file)) || (await isAnimatedWebp(file))) {
+      return MESSAGES[kind].format
+    }
     const { width, height } = await readImageSize(file)
     return width > IMAGE_MAX_SIDE || height > IMAGE_MAX_SIDE ? IMAGE_TOO_BIG : null
   } catch {

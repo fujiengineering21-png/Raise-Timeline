@@ -27,6 +27,41 @@ export function imageFile(
 }
 
 /**
+ * 拡張形式（VP8X）の WebP の頭。flags に 0x02 を入れると「動く画像」になる（点検 H1）。
+ * 先頭のかたまりの印だけ本物で、絵のデータは入れない
+ */
+function extendedWebp(flags: number): File {
+  const bytes = new Uint8Array(64)
+  bytes.set(SIGNATURES.webp)
+  bytes.set([0x56, 0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00, flags], 12)
+  return new File([bytes], 'photo.webp', { type: 'image/webp' })
+}
+
+/** 動く WebP（アニメーション） */
+export function animatedWebpFile(): File {
+  return extendedWebp(0x02)
+}
+
+/** 動かない、拡張形式の WebP（透明度の印だけ立てる） */
+export function stillExtendedWebpFile(): File {
+  return extendedWebp(0x10)
+}
+
+/**
+ * 選んだあとに、中身が読めなくなったファイル（移した・クラウドにだけあるなど。点検 L1）。
+ * 中身を読もうとすると失敗する
+ */
+export function unreadableFile(): File {
+  const file = imageFile('png')
+  Object.defineProperty(file, 'slice', {
+    value: () => ({
+      arrayBuffer: () => Promise.reject(new DOMException('読めません', 'NotReadableError')),
+    }),
+  })
+  return file
+}
+
+/**
  * 仮の住所（object URL）の作り物。作った住所と、片付けた住所を覚える。
  * jsdom の本物は、画像を出せない住所を返すので、見分けやすい名前にする
  */

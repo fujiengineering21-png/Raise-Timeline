@@ -22,6 +22,17 @@ const IMAGE_QUERY_ROOTS: readonly string[] = [
 
 let lastRefreshAt = Number.NEGATIVE_INFINITY
 
+/**
+ * 読み直し方を替えるデータ（名前の頭 → 読み直し方）。ないものは、ふつうに読み直す。
+ * タイムラインは、他の人の新しい投稿を入れないよう、今の範囲のまま読み直す（2026-12-31 の点検 中1。R-207）
+ */
+const refreshers = new Map<string, (client: QueryClient) => void>()
+
+/** 名前の頭が root のデータの、読み直し方を替える（タイムラインの部品が、読み込まれたときに呼ぶ） */
+export function setImageRefresher(root: string, refresh: (client: QueryClient) => void): void {
+  refreshers.set(root, refresh)
+}
+
 /** 読み直すときに、ほかにも知らせる所（ログイン中の人の情報。左のメニューのアイコン） */
 const listeners = new Set<() => void>()
 
@@ -43,8 +54,16 @@ export function refreshImageUrls(client: QueryClient, now: number = Date.now()):
   }
   lastRefreshAt = now
   void client.invalidateQueries({
-    predicate: (query) => IMAGE_QUERY_ROOTS.includes(String(query.queryKey[0])),
+    predicate: (query) => {
+      const root = String(query.queryKey[0])
+      return IMAGE_QUERY_ROOTS.includes(root) && !refreshers.has(root)
+    },
   })
+  for (const [root, refresh] of refreshers) {
+    if (IMAGE_QUERY_ROOTS.includes(root)) {
+      refresh(client)
+    }
+  }
   for (const listener of listeners) {
     listener()
   }

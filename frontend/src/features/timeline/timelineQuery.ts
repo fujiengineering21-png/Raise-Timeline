@@ -5,6 +5,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query'
 import { getCurrentUserId } from '../../api/client'
+import { setImageRefresher } from '../../lib/imageRefresh'
 import {
   fetchTimeline,
   type LikeResult,
@@ -24,6 +25,22 @@ export interface FeedPage extends TimelinePage {
 
 export type Feed = InfiniteData<FeedPage>
 
+/**
+ * 画像の住所だけを新しくする読み直しで、今と同じ範囲を読むための印（2026-12-31 の点検 中1。R-207）。
+ * 読み直す間だけ、最初の回の pageParam に入れる。ふつうの最初の回は null（最新の20件）、続きの回は数（cursor）
+ */
+export interface PinnedTop {
+  /** 最初に最新を読んだときの、いちばん上の ID（お知らせの since）。この ID 以下が元の範囲。変えない */
+  sinceId: number
+  /** sinceId より新しいが、もう一覧に出ている投稿（自分で上に足した投稿）。今の並び順 */
+  mine: readonly Post[]
+}
+
+/** 自分の投稿を探して読む回数の上限（1回20件。他の人の新しい投稿が多くても、読み続けない） */
+const MINE_SEARCH_PAGES = 5
+
+export type FeedParam = number | PinnedTop | null
+
 export function timelineKey(tab: TimelineTab) {
   return ['timeline', tab] as const
 }
@@ -35,6 +52,73 @@ export async function fetchFirstPage(tab: TimelineTab): Promise<FeedPage> {
 }
 
 /**
+ * 1回分を読む。
+ * - null：最新の20件（いちばん上の ID を、お知らせの since として覚える）
+ * - 数：続きの20件
+ * - PinnedTop：画像の住所を新しくする読み直し。今いちばん上の投稿より新しい、他の人の投稿は入れない。
+ *   since も変えないので、「新しい投稿があります」も消えない（点検 中1）
+ */
+async function fetchFeedPage(tab: TimelineTab, param: FeedParam): Promise<FeedPage> {
+  if (param === null) {
+    return fetchFirstPage(tab)
+  }
+  if (typeof param === 'number') {
+    return { ...(await fetchTimeline(tab, param)), sinceId: null }
+  }
+  return fetchPinnedPage(tab, param)
+}
+
+/**
+ * 今と同じ範囲を読み直す（点検 中1・再点検の中）。
+ * - 元の範囲：since 以下の20件（cursor = since ＋1）。続きの位置も、この返事のものを使う
+ * - 自分で上に足した投稿：新しい方から探して、住所の新しい物に替える
+ * 他の人の新しい投稿は、どちらにも入れない
+ */
+async function fetchPinnedPage(tab: TimelineTab, pin: PinnedTop): Promise<FeedPage> {
+  const [mine, page] = await Promise.all([fetchMine(tab, pin), fetchTimeline(tab, pin.sinceId + 1)])
+  return { ...page, items: [...mine, ...page.items], sinceId: pin.sinceId }
+}
+
+/**
+ * 自分で上に足した投稿を、読み直して返す。
+ * - 探した所に無い投稿は、外す（別の端末で消したなど。再点検の低）
+ * - 上限の回数で探し終えられなかったときは、まだ探していない古い投稿だけ、今の物を残す
+ *   （他の人の新しい投稿がとても多いとき）
+ */
+async function fetchMine(tab: TimelineTab, pin: PinnedTop): Promise<Post[]> {
+  if (pin.mine.length === 0) {
+    return []
+  }
+  const found = new Map<number, Post>()
+  let cursor: number | null = Math.max(...pin.mine.map((post) => post.id)) + 1
+  for (
+    let count = 0;
+    count < MINE_SEARCH_PAGES &&
+    cursor !== null &&
+    cursor > pin.sinceId + 1 &&
+    found.size < pin.mine.length;
+    count += 1
+  ) {
+    const page = await fetchTimeline(tab, cursor)
+    for (const post of page.items) {
+      if (pin.mine.some((mine) => mine.id === post.id)) {
+        found.set(post.id, post)
+      }
+    }
+    cursor = page.nextCursor
+  }
+  // まだ探していない所：cursor より小さく、since より大きい ID
+  const rest = cursor !== null && cursor > pin.sinceId + 1 ? cursor : null
+  return pin.mine.flatMap((post) => {
+    const fresh = found.get(post.id)
+    if (fresh) {
+      return [fresh]
+    }
+    return rest !== null && post.id < rest ? [post] : []
+  })
+}
+
+/**
  * タイムラインの読み方（R-204〜R-207）。
  * - 他の人の新しい投稿は、自動では入れない（R-207）。画面に戻った・つながり直したときにも読み直さない
  * - 画面やタブを離れたら覚えておかない。開き直す・タブを替えると、最新の20件を読む（R-207・3.4）
@@ -42,12 +126,9 @@ export async function fetchFirstPage(tab: TimelineTab): Promise<FeedPage> {
 export function timelineQueryOptions(tab: TimelineTab) {
   return infiniteQueryOptions({
     queryKey: timelineKey(tab),
-    queryFn: async ({ pageParam }): Promise<FeedPage> =>
-      pageParam === null
-        ? fetchFirstPage(tab)
-        : { ...(await fetchTimeline(tab, pageParam)), sinceId: null },
-    initialPageParam: null as number | null,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    queryFn: ({ pageParam }): Promise<FeedPage> => fetchFeedPage(tab, pageParam),
+    initialPageParam: null as FeedParam,
+    getNextPageParam: (lastPage): FeedParam | undefined => lastPage.nextCursor,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -236,3 +317,52 @@ export async function reloadFeed(client: QueryClient, tab: TimelineTab): Promise
   client.setQueryData<Feed>(key, { pages: [page], pageParams: [null] })
   return 'reloaded'
 }
+
+/**
+ * 今の最初の回と同じ範囲を読む印を作る。お知らせのない一覧（プロフィールの投稿。sinceId が null）は null
+ */
+function pinTop(feed: Feed): PinnedTop | null {
+  const first = feed.pages[0]
+  if (!first || first.sinceId === null) {
+    return null
+  }
+  const sinceId = first.sinceId
+  return { sinceId, mine: first.items.filter((post) => post.id > sinceId) }
+}
+
+/** 一覧1つの画像の住所を新しくする。範囲の印は、読み直しが終わったら（止められても）外す */
+async function refreshFeed(client: QueryClient, queryKey: QueryKey): Promise<void> {
+  const feed = client.getQueryData<Feed>(queryKey)
+  const pin = feed ? pinTop(feed) : null
+  if (!feed || !pin) {
+    await client.invalidateQueries({ queryKey, exact: true })
+    return
+  }
+  client.setQueryData<Feed>(queryKey, { ...feed, pageParams: [pin, ...feed.pageParams.slice(1)] })
+  try {
+    await client.invalidateQueries({ queryKey, exact: true })
+  } finally {
+    // 印を残すと、ほかの読み直し（アイコンを変えたあとなど）が、古い印で読んでしまう
+    client.setQueryData<Feed>(queryKey, (current) =>
+      current && current.pageParams[0] === pin
+        ? { ...current, pageParams: [null, ...current.pageParams.slice(1)] }
+        : current,
+    )
+  }
+}
+
+/**
+ * 画像の住所を新しくする（画像が読めなかったときに、imageRefresh から呼ばれる。点検 中1）。
+ * お知らせのある一覧（ホーム）は、最初の回を「今の範囲」に替えて読み直す。
+ * ほかの一覧（プロフィールの投稿）は、ふつうに読み直す
+ */
+export async function refreshFeedImages(client: QueryClient): Promise<void> {
+  await Promise.all(
+    client
+      .getQueryCache()
+      .findAll(ALL_FEEDS)
+      .map((query) => refreshFeed(client, query.queryKey)),
+  )
+}
+
+setImageRefresher('timeline', (client) => void refreshFeedImages(client))
