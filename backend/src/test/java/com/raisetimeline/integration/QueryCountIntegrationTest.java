@@ -40,6 +40,31 @@ class QueryCountIntegrationTest extends ApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("画像とアイコンの URL は計算で作る。20件とも画像つきでも、SQL は1回で、S3 にも聞かない")
+    void imageUrlsNeedNoExtraQueries() throws Exception {
+        String taro = signup("taro");
+        signup("jiro");
+        insertLikedPosts(userId("jiro"), userId("taro"), 20);
+        jdbc.update("UPDATE posts SET image_key = 'posts/' || id || '.jpg'");
+        jdbc.update("UPDATE users SET icon_key = 'icons/' || handle || '.jpg'");
+
+        assertThat(sqlCountOf(HttpMethod.GET, "/api/timeline?tab=all", taro)).isEqualTo(1);
+        List<String> urls =
+                read(
+                        call(HttpMethod.GET, "/api/timeline?tab=all", taro),
+                        "$.data.items[*].imageUrl");
+        assertThat(urls).hasSize(20).allMatch(url -> url.startsWith("https://images.test/posts/"));
+        List<String> icons =
+                read(
+                        call(HttpMethod.GET, "/api/timeline?tab=all", taro),
+                        "$.data.items[*].author.iconUrl");
+        assertThat(icons).containsOnly("https://images.test/icons/jiro.jpg?X-Amz-Expires=900");
+        // 読むだけなので、置く・消すは一度も起きない
+        assertThat(images().keys()).isEmpty();
+        assertThat(images().deletedKeys()).isEmpty();
+    }
+
+    @Test
     @DisplayName("タイムライン：5件でも20件でも、SQL は1回（いいねしたかも同じ SQL で読む）")
     void timelineUsesOneQuery() throws Exception {
         String taro = signup("taro");

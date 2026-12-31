@@ -4,22 +4,29 @@ import com.raisetimeline.common.ApiResponse;
 import com.raisetimeline.common.QueryParams;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * タイムラインと投稿の API（機能定義書 02・03・docs/API設計.md）。どれもログインが要る。
  * だれの操作かは、アクセストークン（JWT）の subject（ユーザーの ID）で知る。
+ *
+ * <p>投稿と編集は、2つの形で受け取る。画面は画像を送るので multipart/form-data（項目 body・image・removeImage）。
+ * 画像のない JSON（{"body": …}）も、前と同じに受け取る。
  */
 @RestController
 @RequestMapping("/api")
@@ -59,21 +66,43 @@ public class PostController {
         return ApiResponse.ok(postService.get(userId(jwt), id));
     }
 
-    /** 投稿する（F-09）。 */
+    /** 投稿する（F-09）。JSON の形（画像なし）。 */
     @PostMapping("/posts")
     public ResponseEntity<ApiResponse<PostResponse>> create(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PostRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(postService.create(userId(jwt), request)));
+        return created(postService.create(userId(jwt), request, null));
     }
 
-    /** 自分の投稿を直す（F-10）。 */
+    /** 投稿する（F-09・R-304）。画像を送る形。本文の確かめが先なので、本文が正しくなければ画像は置かない。 */
+    @PostMapping(path = "/posts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<PostResponse>> createWithImage(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @ModelAttribute PostRequest request,
+            @RequestPart(name = "image", required = false) MultipartFile image) {
+        return created(postService.create(userId(jwt), request, image));
+    }
+
+    /** 自分の投稿を直す（F-10）。JSON の形。画像には触れない。 */
     @PutMapping("/posts/{id}")
     public ApiResponse<PostResponse> update(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable("id") long id,
             @Valid @RequestBody PostRequest request) {
-        return ApiResponse.ok(postService.update(userId(jwt), id, request));
+        return ApiResponse.ok(postService.update(userId(jwt), id, request, null, false));
+    }
+
+    /**
+     * 自分の投稿を直す（F-10・R-307）。画像を送る形。
+     * image があれば差し替え、removeImage=true なら外す。どちらもなければ、画像はそのまま。
+     */
+    @PutMapping(path = "/posts/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<PostResponse> updateWithImage(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("id") long id,
+            @Valid @ModelAttribute PostRequest request,
+            @RequestPart(name = "image", required = false) MultipartFile image,
+            @RequestParam(name = "removeImage", defaultValue = "false") boolean removeImage) {
+        return ApiResponse.ok(postService.update(userId(jwt), id, request, image, removeImage));
     }
 
     /** 自分の投稿を消す（F-11）。 */
@@ -82,6 +111,10 @@ public class PostController {
             @AuthenticationPrincipal Jwt jwt, @PathVariable("id") long id) {
         postService.delete(userId(jwt), id);
         return ResponseEntity.noContent().build();
+    }
+
+    private static ResponseEntity<ApiResponse<PostResponse>> created(PostResponse post) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(post));
     }
 
     private static long userId(Jwt jwt) {
