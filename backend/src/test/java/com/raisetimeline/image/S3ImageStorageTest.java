@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
@@ -107,6 +108,46 @@ class S3ImageStorageTest {
         verify(s3).deleteObject(request.capture());
         assertThat(request.getValue().bucket()).isEqualTo(BUCKET);
         assertThat(request.getValue().key()).isEqualTo("icons/b.jpg");
+    }
+
+    @Test
+    @DisplayName("M2：置くときは、全体30秒・1回10秒で諦める（画面が待つ60秒より短い）")
+    void putGivesUpBeforeTheScreen() {
+        storage.put("posts/a.jpg", new byte[] {1});
+
+        ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3).putObject(request.capture(), any(RequestBody.class));
+        // 画面は、画像を送るとき60秒まで待つ（frontend/src/api/client.ts の UPLOAD_TIMEOUT_MS）。
+        // 作り直しの順番待ち（10秒）と合わせても、サーバーが先に諦めて返事をする
+        assertTimeouts(
+                request.getValue().overrideConfiguration(),
+                Duration.ofSeconds(30),
+                Duration.ofSeconds(10));
+    }
+
+    @Test
+    @DisplayName("M2：消すときは、全体5秒・1回2秒で諦める（画面が待つ15秒より短い）")
+    void deleteGivesUpBeforeTheScreen() {
+        storage.delete("posts/a.jpg");
+
+        ArgumentCaptor<DeleteObjectRequest> request =
+                ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3).deleteObject(request.capture());
+        // 画像を外す・投稿を消すとき、画面は15秒まで待つ（REQUEST_TIMEOUT_MS）
+        assertTimeouts(
+                request.getValue().overrideConfiguration(),
+                Duration.ofSeconds(5),
+                Duration.ofSeconds(2));
+    }
+
+    private static void assertTimeouts(
+            java.util.Optional<AwsRequestOverrideConfiguration> override,
+            Duration whole,
+            Duration attempt) {
+        assertThat(override).as("待ち時間の設定").isPresent();
+        AwsRequestOverrideConfiguration config = override.orElseThrow();
+        assertThat(config.apiCallTimeout()).contains(whole);
+        assertThat(config.apiCallAttemptTimeout()).contains(attempt);
     }
 
     @Test

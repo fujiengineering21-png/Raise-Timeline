@@ -3,6 +3,7 @@ package com.raisetimeline.image;
 import java.time.Duration;
 import java.util.List;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.profiles.ProfileFile;
@@ -18,10 +19,34 @@ import software.amazon.awssdk.utils.SdkAutoCloseable;
  *
  * <p>鍵はコードにも設定にも書かない。{@link AwsCredentialsFactory} が、手元ではプロファイルのロール、
  * EC2 ではインスタンスのロールから、一時的な鍵をもらう。
+ *
+ * <p>AWS SDK は、何もしないと待ち時間に上限がない。S3 が遅いと、画面があきらめたあとにサーバーが保存を終えて、
+ * 押し直したときに投稿が2つできてしまう。そこで、S3 を待つ時間を、画面が待つ時間より短くする
+ * （2026-12-31 の点検 M2。画面の待ち時間は frontend/src/api/client.ts）。ただし、画面の待ち時間には画像を送る時間も
+ * 入るので、回線が遅いと画面が先にあきらめることはある（二重の投稿は #12 の Q47）。
+ *
+ * <ul>
+ *   <li>置く：全体30秒・1回10秒。画像を送るときの画面は60秒待つ（作り直しの順番待ち10秒と合わせても短い）
+ *   <li>消す：全体5秒・1回2秒。画像を外す・投稿を消すときの画面は15秒待つ
+ * </ul>
  */
 public final class S3ImageStorage implements ImageStorage, AutoCloseable {
 
     private static final String JPEG = "image/jpeg";
+
+    /** 置くときの待ち時間（全体・1回） */
+    static final AwsRequestOverrideConfiguration PUT_TIMEOUTS =
+            AwsRequestOverrideConfiguration.builder()
+                    .apiCallTimeout(Duration.ofSeconds(30))
+                    .apiCallAttemptTimeout(Duration.ofSeconds(10))
+                    .build();
+
+    /** 消すときの待ち時間（全体・1回） */
+    static final AwsRequestOverrideConfiguration DELETE_TIMEOUTS =
+            AwsRequestOverrideConfiguration.builder()
+                    .apiCallTimeout(Duration.ofSeconds(5))
+                    .apiCallAttemptTimeout(Duration.ofSeconds(2))
+                    .build();
 
     private final S3Client s3;
 
@@ -82,7 +107,12 @@ public final class S3ImageStorage implements ImageStorage, AutoCloseable {
     @Override
     public void put(String key, byte[] jpeg) {
         PutObjectRequest request =
-                PutObjectRequest.builder().bucket(bucket).key(key).contentType(JPEG).build();
+                PutObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(key)
+                        .contentType(JPEG)
+                        .overrideConfiguration(PUT_TIMEOUTS)
+                        .build();
         try {
             s3.putObject(request, RequestBody.fromBytes(jpeg));
         } catch (SdkException e) {
@@ -93,7 +123,12 @@ public final class S3ImageStorage implements ImageStorage, AutoCloseable {
     @Override
     public void delete(String key) {
         try {
-            s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+            s3.deleteObject(
+                    DeleteObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(key)
+                            .overrideConfiguration(DELETE_TIMEOUTS)
+                            .build());
         } catch (SdkException e) {
             throw new ImageStorageException("S3 の画像を消せませんでした", e);
         }

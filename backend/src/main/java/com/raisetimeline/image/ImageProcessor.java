@@ -8,8 +8,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Iterator;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -20,6 +23,8 @@ import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import net.coobird.thumbnailator.Thumbnails;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -29,11 +34,17 @@ import org.springframework.stereotype.Component;
  * <ol>
  *   <li>5MB を超えたら、中を見ずに断る（413）
  *   <li>形式は、ファイルの中身の先頭で確かめる（拡張子や Content-Type は信じない）
- *   <li>縦横は、画像の頭だけを読んで確かめる。4096 を超えたら、全部を開かずに断る
+ *   <li>縦横は、画像の頭だけを読んで確かめる。4096 を超えたら、全部を開かずに断る。WebP は、外から見える
+ *       大きさに加えて、中の絵の大きさも確かめる。動く WebP は断る（{@link WebpHeader}。2026-12-31 の点検 H1）
+ *   <li>重い作り直し（開く・縮める・書き出す）は、サーバー1台につき同時に2件まで。空かなければ10秒待ち、それでも空かなければ
+ *       503 で断る（大きな画像が重なって、メモリが足りなくなるのを防ぐ。点検 M1）
  *   <li>EXIF の向きを直す（スマホの写真が横倒しにならないように）
  *   <li>投稿は横1600ピクセルまでに縮める。アイコンは真ん中を正方形に切って400ピクセルにする
  *   <li>JPEG（品質0.85）で作り直す。位置情報などの EXIF は、作り直すと全部消える。透明な所は白にする
  * </ol>
+ *
+ * <p>開けない画像は、原因をログに残して 400 にする。開けたあとの失敗（縮める・書き出す）はサーバーの不具合なので、
+ * 400 にせず、共通の所で 500 にしてログに残す（点検 L6）。
  */
 @Component
 public class ImageProcessor {
@@ -50,6 +61,17 @@ public class ImageProcessor {
 
     static final String TOO_BIG_MESSAGE = "画像は縦横4096ピクセルまでです";
 
+    /** 同時に作り直せる数（点検 M1） */
+    static final int MAX_CONCURRENT = 2;
+
+    /**
+     * 順番を待つ時間。S3 に置く時間（{@link S3ImageStorage} の30秒）と合わせても、画面が待つ60秒より短くする
+     * （点検 M2。画像を送る時間は入れていない）
+     */
+    static final Duration MAX_WAIT = Duration.ofSeconds(10);
+
+    private static final Logger log = LoggerFactory.getLogger(ImageProcessor.class);
+
     private static final float JPEG_QUALITY = 0.85f;
 
     private static final byte[] PNG_SIGNATURE = {
@@ -63,6 +85,20 @@ public class ImageProcessor {
         ImageIO.scanForPlugins();
     }
 
+    private final Semaphore permits;
+
+    private final Duration wait;
+
+    public ImageProcessor() {
+        this(new Semaphore(MAX_CONCURRENT, true), MAX_WAIT);
+    }
+
+    /** テストで、順番の札と待つ時間を替えるための入口。 */
+    ImageProcessor(Semaphore permits, Duration wait) {
+        this.permits = permits;
+        this.wait = wait;
+    }
+
     /** 画像を確かめて、JPEG に作り直す。断るときは、種類ごとの文の ApiException を投げる。 */
     public byte[] process(byte[] data, ImageKind kind) {
         if (data.length > MAX_BYTES) {
@@ -71,14 +107,58 @@ public class ImageProcessor {
         }
         String format = formatOf(data).orElseThrow(() -> invalid(kind));
         checkSize(data, format, kind);
-        BufferedImage fitted;
+        acquire();
         try {
-            BufferedImage oriented = decode(data);
-            fitted = kind == ImageKind.ICON ? centerSquare(oriented) : fitWidth(oriented);
+            BufferedImage oriented = open(data, format, kind);
+            return toJpeg(onWhite(resize(oriented, kind)));
+        } finally {
+            permits.release();
+        }
+    }
+
+    /** 作り直しの順番を待つ。待っても空かなければ 503（画面は「画像を保存できませんでした」と出す）。 */
+    private void acquire() {
+        try {
+            if (permits.tryAcquire(wait.toMillis(), TimeUnit.MILLISECONDS)) {
+                return;
+            }
+            log.warn("画像の作り直しが混んでいて、{} 秒待っても順番が来ませんでした", wait.toSeconds());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("画像の作り直しの順番を待つ間に、止められました");
+        }
+        throw new ApiException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "IMAGE_SAVE_FAILED",
+                ImageService.SAVE_FAILED_MESSAGE);
+    }
+
+    /** 絵を開く。開けないのは、届いた画像の問題（壊れている・読めない形）なので 400。原因はログに残す。 */
+    private static BufferedImage open(byte[] data, String format, ImageKind kind) {
+        try {
+            return decode(data);
         } catch (IOException | RuntimeException e) {
+            logRejected("画像を開けませんでした", format, data, e);
             throw invalid(kind);
         }
-        return toJpeg(onWhite(fitted));
+    }
+
+    /**
+     * 届いた画像を断った訳を残す。WARN には例外の種類と文だけを出し、全文（スタック）は DEBUG にする。
+     * 壊れた画像をたくさん送られても、ログがふくらまないように（再点検の低）。
+     */
+    private static void logRejected(String what, String format, byte[] data, Exception e) {
+        log.warn("{}（形式 {}、{} バイト）：{}", what, format, data.length, e.toString());
+        log.debug("{}：全文", what, e);
+    }
+
+    /** 大きさを整える。開けた絵で失敗するのはサーバーの不具合なので、400 にしない（共通の所で 500 にする）。 */
+    private BufferedImage resize(BufferedImage image, ImageKind kind) {
+        try {
+            return fit(image, kind);
+        } catch (IOException e) {
+            throw new IllegalStateException("画像の大きさを整えられませんでした", e);
+        }
     }
 
     /** ファイルの先頭の印で、形式を見分ける。JPEG・PNG・WebP 以外は空。 */
@@ -108,8 +188,11 @@ public class ImageProcessor {
         return true;
     }
 
-    /** 画像の頭だけを読んで、縦横を確かめる。絵の中身はまだ開かない。 */
+    /** 画像の頭だけを読んで、縦横を確かめる。絵の中身はまだ開かない。WebP は中の絵の大きさも確かめる。 */
     private static void checkSize(byte[] data, String format, ImageKind kind) {
+        if ("webp".equals(format)) {
+            checkWebp(data, kind);
+        }
         Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName(format);
         if (!readers.hasNext()) {
             throw invalid(kind);
@@ -123,10 +206,33 @@ public class ImageProcessor {
             width = reader.getWidth(0);
             height = reader.getHeight(0);
         } catch (IOException | RuntimeException e) {
+            logRejected("画像の縦横を読めませんでした", format, data, e);
             throw invalid(kind);
         } finally {
             reader.dispose();
         }
+        checkSides(width, height);
+    }
+
+    /**
+     * WebP の中の絵の大きさを確かめる（点検 H1）。動く・形が正しくない WebP は形式の誤り、中の絵が4096を超えたら
+     * 大きすぎ、外から見える大きさと中の絵の大きさが違えば形式の誤りにする。
+     */
+    private static void checkWebp(byte[] data, ImageKind kind) {
+        WebpHeader.Info info =
+                WebpHeader.read(data)
+                        .orElseThrow(() -> {
+                            log.warn("使えない WebP です（動く画像か、形が正しくない。{} バイト）", data.length);
+                            return invalid(kind);
+                        });
+        checkSides(info.image().width(), info.image().height());
+        if (!info.matches()) {
+            log.warn("WebP の外の大きさ {} と、中の絵の大きさ {} が違います", info.canvas(), info.image());
+            throw invalid(kind);
+        }
+    }
+
+    private static void checkSides(int width, int height) {
         if (width > MAX_SIDE || height > MAX_SIDE) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "IMAGE_TOO_BIG", TOO_BIG_MESSAGE);
         }
@@ -138,6 +244,11 @@ public class ImageProcessor {
                 .scale(1.0)
                 .useExifOrientation(true)
                 .asBufferedImage();
+    }
+
+    /** 種類ごとの大きさにする（投稿は横1600まで、アイコンは400の正方形）。 */
+    BufferedImage fit(BufferedImage image, ImageKind kind) throws IOException {
+        return kind == ImageKind.ICON ? centerSquare(image) : fitWidth(image);
     }
 
     /** 投稿の画像。横が1600を超えるときだけ、縦横の比を変えずに縮める。 */
