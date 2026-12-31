@@ -3,6 +3,7 @@ package com.raisetimeline.common;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,8 +21,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 /** 共通のエラー処理が、どの失敗も共通の包みと日本語の文で返すことを確かめる。 */
 class ApiExceptionHandlerTest {
@@ -88,6 +92,28 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("画像が5MBを超えたら413。投稿とアイコンで文が違う")
+    void tooLargeUploadReturns413() throws Exception {
+        mockMvc.perform(post("/api/posts"))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.error.code").value("IMAGE_TOO_LARGE"))
+                .andExpect(jsonPath("$.error.message").value("画像は5MBまでです"));
+        mockMvc.perform(put("/api/users/me"))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.error.code").value("IMAGE_TOO_LARGE"))
+                .andExpect(jsonPath("$.error.message").value("画像は JPEG・PNG・WebP、5MBまでです"));
+    }
+
+    @Test
+    @DisplayName("壊れた multipart は、形が正しくないと返す（500 にしない）")
+    void brokenMultipartReturnsInvalidBody() throws Exception {
+        mockMvc.perform(post("/broken-upload"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_BODY"))
+                .andExpect(jsonPath("$.error.message").value("送られた内容の形が正しくありません"));
+    }
+
+    @Test
     @DisplayName("番号ごとの決まった文を返す")
     void errorForReturnsFixedMessages() {
         assertThat(ApiExceptionHandler.errorFor(HttpStatus.UNAUTHORIZED).code())
@@ -127,6 +153,22 @@ class ApiExceptionHandlerTest {
         @GetMapping("/boom")
         void boom() {
             throw new IllegalStateException("内部の情報");
+        }
+
+        /** 本物では、受け取る途中で Spring が投げる（5MB を超えた画像）。 */
+        @PostMapping("/api/posts")
+        void tooLargePost() {
+            throw new MaxUploadSizeExceededException(5L * 1024 * 1024);
+        }
+
+        @PutMapping("/api/users/me")
+        void tooLargeIcon() {
+            throw new MaxUploadSizeExceededException(5L * 1024 * 1024);
+        }
+
+        @PostMapping("/broken-upload")
+        void brokenUpload() {
+            throw new MultipartException("壊れた multipart");
         }
     }
 

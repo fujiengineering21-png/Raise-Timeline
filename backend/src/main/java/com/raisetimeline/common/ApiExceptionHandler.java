@@ -1,5 +1,6 @@
 package com.raisetimeline.common;
 
+import com.raisetimeline.image.ImageKind;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -13,7 +14,10 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -76,7 +80,34 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * 上の2つ以外の Spring の標準の例外は、すべてここを通る。ない URL（404）や使えないメソッド（405）は、
+     * 画像が5MBを超えて、受け取る途中で断ったとき（413）。プロフィールの保存なら、アイコンの文にする
+     * （03・06 の6章）。上限は application.properties の spring.servlet.multipart.*。
+     */
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+            MaxUploadSizeExceededException ex,
+            HttpHeaders headers,
+            HttpStatusCode status,
+            WebRequest request) {
+        ImageKind kind = isProfileUpdate(request) ? ImageKind.ICON : ImageKind.POST;
+        ApiError error = ApiError.of("IMAGE_TOO_LARGE", kind.tooLargeMessage());
+        return respond(ex, error, headers, status, request);
+    }
+
+    /** multipart（画像を送る形）が壊れているとき。送った側の誤りなので 400 にする（500 にしない）。 */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBrokenMultipart(MultipartException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.fail(ApiError.of("INVALID_BODY", "送られた内容の形が正しくありません")));
+    }
+
+    private static boolean isProfileUpdate(WebRequest request) {
+        return request instanceof ServletWebRequest web
+                && "/api/users/me".equals(web.getRequest().getRequestURI());
+    }
+
+    /**
+     * 上に書いたもの以外の Spring の標準の例外は、すべてここを通る。ない URL（404）や使えないメソッド（405）は、
      * Spring が決めた番号のまま返す。Spring が用意する本文は使わず、共通の包みにする。
      */
     @Override
