@@ -32,6 +32,17 @@ dependencies {
 	// ログインと本人の確認。JWT の発行と確認は、Spring Security の公式の仕組み（中は Nimbus）を使う
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+	// 画像を置く S3 と、ロールを借りる STS（2026-12-31 に最新の版を確かめた。資料：技術スタック/バックエンド.md）。
+	// 非同期の通信の部品（netty）は使わないので外す
+	implementation platform('software.amazon.awssdk:bom:2.61.10')
+	implementation('software.amazon.awssdk:s3') {
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+	}
+	implementation 'software.amazon.awssdk:sts'
+	// 画像の向き（EXIF）を直し、縮める・切り取る部品
+	implementation 'net.coobird:thumbnailator:0.4.21'
+	// Java の標準では読めない WebP を読む部品（書き出しは JPEG なので、読むだけでよい）
+	runtimeOnly 'com.twelvemonkeys.imageio:imageio-webp:3.15.3'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

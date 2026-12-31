@@ -11,7 +11,8 @@ import jakarta.validation.constraints.NotEmpty;
  * <p>作るときに本文を整え（{@link PostText#normalize}）、チェックは整えたあとの値に対して行う。
  * 空・長すぎる・見えない文字だけは、どれも同じ「本文は1〜280字で入力してください」にする（6章）。
  *
- * <p>画像は、画像の回で {@code imageKey} を足す（今の JSON の形のまま広げられる）。
+ * <p>JSON の形でも、画像を送る形（multipart/form-data の項目 body）でも、同じチェックを通す。
+ * 画像そのものは、別の項目（image）で受け取る（{@link PostController}）。
  */
 public record PostRequest(
         @NotEmpty(message = PostRequest.LENGTH_MESSAGE)

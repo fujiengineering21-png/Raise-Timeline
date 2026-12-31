@@ -3,17 +3,19 @@ import { useEffect, useRef, useState } from 'react'
 import { useBlocker, useLocation, useNavigate } from 'react-router'
 import { ApiError, getCurrentUserId, isConnectionOrServerFailure } from '../../api/client'
 import type { User } from '../../api/schemas'
-import { Avatar } from '../../components/Avatar'
 import { canGoBackInApp } from '../../components/backNavigation'
 import { BackHeader } from '../../components/BackHeader'
-import { BUTTON_DARK, BUTTON_OUTLINE } from '../../components/buttonStyles'
+import { BUTTON_DARK } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { counterClass } from '../../components/counterStyle'
 import { ListMessage } from '../../components/ListStates'
+import { usePickedImage } from '../../components/usePickedImage'
 import { useToast } from '../../components/useToast'
+import { KEEP_IMAGE, type ImageChange } from '../../lib/imageFile'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { useAuth } from '../auth/useAuth'
-import { updateProfile } from './profileApi'
+import { IconField } from './IconField'
+import { updateProfile, type ProfileInput } from './profileApi'
 import { profileKey, profileQueryOptions } from './profileQuery'
 import { bioLeft, checkBio, checkName, nameLeft, normalizeBio, normalizeName } from './profileText'
 import { cameFromProfile, userPath } from './userPath'
@@ -25,7 +27,29 @@ export const SAVE_FAILED = '保存できませんでした。もう一度お試�
 export const LOAD_FAILED = 'プロフィールを読み込めませんでした'
 
 /** 編集に使う、その人の項目 */
-type EditableUser = Pick<User, 'id' | 'handle' | 'displayName' | 'bio'>
+type EditableUser = Pick<User, 'id' | 'handle' | 'displayName' | 'bio' | 'iconUrl'>
+
+/** 画像を保存できなかった（S3 の不具合など。503）。06 の6章の文を、そのまま出す */
+const IMAGE_SAVE_FAILED = 'IMAGE_SAVE_FAILED'
+
+/** 保存に失敗したときに出す文。通信・サーバーの不具合は決まった文、画像の保存の失敗はサーバーの文 */
+function saveFailureMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === IMAGE_SAVE_FAILED) {
+    return error.message
+  }
+  return !(error instanceof ApiError) || isConnectionOrServerFailure(error)
+    ? SAVE_FAILED
+    : error.message
+}
+
+/** 保存で送る中身 */
+interface SaveRequest {
+  input: ProfileInput
+  icon: ImageChange
+}
+
+/** 自分の情報が入ったデータ。保存したら、名前とアイコンが新しくなるので読み直す（AC-605） */
+const USER_QUERY_ROOTS = ['timeline', 'post', 'comments', 'profile', 'follows', 'userSearch']
 
 /**
  * 保存の送信の名札（人ごと）。編集の画面を離れても、送っている間は useIsMutating で分かる。
@@ -114,38 +138,6 @@ function Field({
   )
 }
 
-/**
- * アイコンの欄。画像の変更は、画像の保存場所を作る回で作る。
- * それまでは人型のアイコンと、押せない2つのボタンを出す（2026-12-29 に決めた）
- */
-function IconField() {
-  const disabled = 'cursor-default opacity-50'
-  return (
-    <div className="flex items-center gap-4">
-      <Avatar size="xl" />
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled
-          title="これから作ります"
-          className={`${BUTTON_OUTLINE} ${disabled}`}
-        >
-          画像を変える
-        </button>
-        <button
-          type="button"
-          disabled
-          title="これから作ります"
-          className={`${BUTTON_OUTLINE} ${disabled}`}
-        >
-          外す
-        </button>
-      </div>
-      <span className="text-[13px] text-muted">これから作ります</span>
-    </div>
-  )
-}
-
 interface FieldErrors {
   displayName: string | null
   bio: string | null
@@ -166,10 +158,20 @@ function EditForm({ user, loading = false }: EditFormProps) {
   const { updateUser } = useAuth()
   const { mutateAsync: sendProfile } = useMutation({
     mutationKey: saveProfileKey(user.id),
-    mutationFn: updateProfile,
+    mutationFn: ({ input, icon }: SaveRequest) => updateProfile(input, icon),
   })
   const [displayName, setDisplayName] = useState(user.displayName)
   const [bio, setBio] = useState(user.bio)
+  const iconPick = usePickedImage('icon')
+  // 今のアイコンを「外す」で外したか
+  const [iconRemoved, setIconRemoved] = useState(false)
+  const initialIcon = user.iconUrl ?? null
+  const shownIcon = iconPick.picked?.url ?? (iconRemoved ? null : initialIcon)
+  const iconChange: ImageChange = iconPick.picked
+    ? { type: 'replace', file: iconPick.picked.file }
+    : iconRemoved && initialIcon
+      ? { type: 'remove' }
+      : KEEP_IMAGE
   // 入力したあとの欄のエラー。サーバーの 400 の文もここに入れる（次に入力すると、画面の確かめに戻る）
   const [errors, setErrors] = useState<FieldErrors>({ displayName: null, bio: null })
   const [formError, setFormError] = useState<string | null>(null)
@@ -185,11 +187,11 @@ function EditForm({ user, loading = false }: EditFormProps) {
     }
   }, [])
 
-  const dirty = displayName !== user.displayName || bio !== user.bio
+  const dirty = displayName !== user.displayName || bio !== user.bio || iconChange.type !== 'keep'
   const valid = checkName(displayName) === null && checkBio(bio) === null
   // 読んでいる間と、送っている間は、入力できない（H1・M1）
   const locked = loading || sending
-  const canSave = dirty && valid && !locked
+  const canSave = dirty && valid && !locked && !iconPick.checking
 
   // 直したまま、アプリの中の別の画面へ移るとき（R-604・画面設計 3.9）。
   // 保存を送っている間は聞かない（もう送っているので、捨てる変更がない。H1）
@@ -218,6 +220,12 @@ function EditForm({ user, loading = false }: EditFormProps) {
     setErrors((current) => ({ ...current, bio: checkBio(value) }))
   }
 
+  const removeIcon = () => {
+    iconPick.clear()
+    setIconRemoved(true)
+    setFormError(null)
+  }
+
   const save = () => {
     if (!canSave) {
       return
@@ -225,7 +233,10 @@ function EditForm({ user, loading = false }: EditFormProps) {
     const sentAs = getCurrentUserId()
     setSending(true)
     setFormError(null)
-    sendProfile({ displayName: normalizeName(displayName), bio: normalizeBio(bio) }).then(
+    sendProfile({
+      input: { displayName: normalizeName(displayName), bio: normalizeBio(bio) },
+      icon: iconChange,
+    }).then(
       (updated) => {
         // 送っている途中に別の人に替わっていたら、次の人の画面を変えない
         if (getCurrentUserId() !== sentAs) {
@@ -233,9 +244,9 @@ function EditForm({ user, loading = false }: EditFormProps) {
         }
         saved.current = true
         updateUser(updated)
-        // 投稿・コメントの名前は、どれも新しい名前になる（AC-605）。覚えている分は読み直す
-        for (const queryKey of [['timeline'], ['post'], ['comments'], ['profile'], ['follows']]) {
-          void queryClient.invalidateQueries({ queryKey })
+        // 投稿・コメント・一覧・検索の名前とアイコンは、どれも新しくなる（AC-605）。覚えている分は読み直す
+        for (const root of USER_QUERY_ROOTS) {
+          void queryClient.invalidateQueries({ queryKey: [root] })
         }
         showToast('プロフィールを保存しました')
         if (shown.current) {
@@ -249,13 +260,13 @@ function EditForm({ user, loading = false }: EditFormProps) {
         if (!shown.current) {
           // 別の画面へ移ったあとに失敗した。欄はもうないので、知らせだけ出す（ログイン切れは除く）
           if (!(error instanceof ApiError && error.status === 401)) {
-            showToast(SAVE_FAILED)
+            showToast(saveFailureMessage(error))
           }
           return
         }
         setSending(false)
         if (!(error instanceof ApiError) || isConnectionOrServerFailure(error)) {
-          setFormError(SAVE_FAILED)
+          setFormError(saveFailureMessage(error))
           return
         }
         if (error.status === 401) {
@@ -283,7 +294,18 @@ function EditForm({ user, loading = false }: EditFormProps) {
         }
       />
       <div className="px-4 py-4">
-        <IconField />
+        <IconField
+          src={shownIcon}
+          disabled={locked || iconPick.checking}
+          onRemove={removeIcon}
+          onChoose={(event) => {
+            void iconPick.choose(event).then((ok) => {
+              if (ok) {
+                setFormError(null)
+              }
+            })
+          }}
+        />
         <Field
           name="displayName"
           label="表示名"

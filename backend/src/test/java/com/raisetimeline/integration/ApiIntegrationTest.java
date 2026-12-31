@@ -5,10 +5,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
@@ -70,6 +72,32 @@ abstract class ApiIntegrationTest extends DatabaseIntegrationTest {
 
     ResultActions call(HttpMethod method, String url, String token) throws Exception {
         return call(method, url, token, null);
+    }
+
+    /**
+     * 画像を送る形（multipart/form-data）で呼ぶ。画面と同じ形。
+     * fields は文字の項目（body・removeImage など）。file が null なら、ファイルを付けない。
+     */
+    ResultActions upload(
+            HttpMethod method,
+            String url,
+            String token,
+            Map<String, String> fields,
+            MockMultipartFile file)
+            throws Exception {
+        var request =
+                MockMvcRequestBuilders.multipart(method, url)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        if (file != null) {
+            request.file(file);
+        }
+        fields.forEach(request::param);
+        return mockMvc.perform(request);
+    }
+
+    /** 届く画像のファイル。名前と種類は、中身と違っていてもよい（サーバーは中身で確かめる）。 */
+    static MockMultipartFile file(String part, byte[] data, String filename, String contentType) {
+        return new MockMultipartFile(part, filename, contentType, data);
     }
 
     /**

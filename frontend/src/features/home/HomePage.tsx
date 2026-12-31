@@ -4,6 +4,7 @@ import { useLocation } from 'react-router'
 import { isComposeRequest } from '../../components/composeRequest'
 import { Spinner } from '../../components/Spinner'
 import { useToast } from '../../components/useToast'
+import type { ImageChange } from '../../lib/imageFile'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { Composer, type ComposerHandle } from '../posts/Composer'
 import { createPost, type TimelineTab } from '../posts/postApi'
@@ -70,8 +71,8 @@ export function HomePage() {
     }
   }, [composeRequest])
 
-  const submitPost = async (body: string) => {
-    const post = await createPost(body)
+  const submitPost = async (body: string, image: ImageChange) => {
+    const post = await createPost(body, image.type === 'replace' ? image.file : null)
     // 送っている途中に別の人に替わっていたら、一覧に入れず、お知らせも出さない（点検 LOW-1）
     if (await prependPost(queryClient, post)) {
       showToast('投稿しました')
@@ -120,6 +121,7 @@ export function HomePage() {
           submitLabel="投稿する"
           failText="投稿できませんでした。もう一度お試しください"
           showAvatar
+          withImage
           onSubmit={submitPost}
         />
       </div>

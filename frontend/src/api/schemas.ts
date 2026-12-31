@@ -21,6 +21,8 @@ export const userSchema = z.object({
   handle: z.string(),
   displayName: z.string(),
   bio: z.string(),
+  /** アイコンの住所（署名付き URL。15分で切れる）。ないときは人型のアイコンを出す（R-606） */
+  iconUrl: z.string().nullish(),
   createdAt: z.string(),
 })
 

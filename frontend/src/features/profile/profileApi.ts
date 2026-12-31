@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { request } from '../../api/client'
+import { request, UPLOAD_TIMEOUT_MS } from '../../api/client'
 import { userSchema, type User } from '../../api/schemas'
+import { imageForm, KEEP_IMAGE, type ImageChange } from '../../lib/imageFile'
 import { timelinePageSchema, type TimelinePage } from '../posts/postApi'
 
 /** 住所に入れる ID。ID は英小文字・数字・_ だけだが、念のため包む */
@@ -14,7 +15,7 @@ export const profileUserSchema = z.object({
   handle: z.string(),
   displayName: z.string(),
   bio: z.string(),
-  /** アイコンの住所。画像の回まで、いつも来ない（人型のアイコンを出す） */
+  /** アイコンの住所（署名付き URL。15分で切れる）。ないときは人型のアイコンを出す（R-606） */
   iconUrl: z.string().nullish(),
   /** 登録した時刻（「2026年12月から利用」） */
   createdAt: z.string(),
@@ -50,9 +51,20 @@ export interface ProfileInput {
   bio: string
 }
 
-/** 自分のプロフィールを直す（PUT /api/users/me）。直したあとの自分の情報が返る */
-export function updateProfile(input: ProfileInput): Promise<User> {
-  return request('/api/users/me', userSchema, { method: 'PUT', body: input, auth: true })
+/**
+ * 自分のプロフィールを直す（PUT /api/users/me）。直したあとの自分の情報が返る。
+ * アイコンを変えないときは JSON。変える・外すときは multipart/form-data で送る（R-604・R-606）
+ */
+export function updateProfile(input: ProfileInput, icon: ImageChange = KEEP_IMAGE): Promise<User> {
+  if (icon.type === 'keep') {
+    return request('/api/users/me', userSchema, { method: 'PUT', body: input, auth: true })
+  }
+  return request('/api/users/me', userSchema, {
+    method: 'PUT',
+    body: imageForm({ displayName: input.displayName, bio: input.bio }, icon, 'icon', 'removeIcon'),
+    auth: true,
+    timeoutMs: icon.type === 'replace' ? UPLOAD_TIMEOUT_MS : undefined,
+  })
 }
 
 /** フォローする・やめるのあとの、サーバーの値（07 の5章） */

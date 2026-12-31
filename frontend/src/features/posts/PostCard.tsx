@@ -1,7 +1,9 @@
-import type { MouseEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/icons'
+import { ImageViewer } from '../../components/ImageViewer'
+import { useImageErrorRefresh } from '../../lib/imageRefresh'
 import { userPath } from '../profile/userPath'
 import { formatCount, formatFullTime, formatRelativeTime } from './format'
 import { LikeButton } from './LikeButton'
@@ -33,6 +35,7 @@ const OWN_ACTIONS = 'button, a, [role="menu"]'
  * - 吹き出しは、詳細のコメントの入力欄へのリンク（R-502）
  * - 名前・アイコンは、その人のプロフィール（S-07）へのリンク（R-603）
  * - 自分の投稿だけ「…」メニュー（R-312）
+ * - 画像を押すと、大きく出す（詳細へは移らない）。読めなければ住所を読み直す（15分で切れるため）
  */
 export function PostCard({
   post,
@@ -42,7 +45,10 @@ export function PostCard({
   onCommentClick,
 }: PostCardProps) {
   const navigate = useNavigate()
+  const refreshImages = useImageErrorRefresh()
+  const [viewing, setViewing] = useState(false)
   const { author } = post
+  const imageAlt = `${author.displayName}さんの投稿画像`
 
   const clickComment = (event: MouseEvent<HTMLAnchorElement>) => {
     // 新しいタブで開く（Ctrl・⌘ など）ときは、ふつうのリンクのままにする
@@ -56,7 +62,10 @@ export function PostCard({
 
   const openDetail = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element
-    if (detail || target.closest(OWN_ACTIONS) || window.getSelection()?.toString()) {
+    // 大きく出した画像（画面の上に重ねた枠）で押した分も、React ではここまで届く。
+    // 枠はこの投稿の外にあるので、投稿の中を押したときだけ移る
+    const outside = !event.currentTarget.contains(target)
+    if (detail || outside || target.closest(OWN_ACTIONS) || window.getSelection()?.toString()) {
       return
     }
     void navigate(postPath(post.id))
@@ -104,12 +113,23 @@ export function PostCard({
           <PostBody body={post.body} />
         </div>
         {post.imageUrl && (
-          <img
-            src={post.imageUrl}
-            alt={`${author.displayName}さんの投稿画像`}
-            loading="lazy"
-            className="mt-2.5 block max-h-[510px] max-w-full rounded-2xl border border-line object-cover"
-          />
+          <button
+            type="button"
+            aria-label={`${imageAlt}を大きく表示`}
+            className="mt-2.5 block max-w-full cursor-zoom-in rounded-2xl border-none bg-transparent p-0"
+            onClick={() => setViewing(true)}
+          >
+            <img
+              src={post.imageUrl}
+              alt={imageAlt}
+              loading="lazy"
+              className="block max-h-[510px] max-w-full rounded-2xl border border-line object-cover"
+              onError={refreshImages}
+            />
+          </button>
+        )}
+        {viewing && post.imageUrl && (
+          <ImageViewer src={post.imageUrl} alt={imageAlt} onClose={() => setViewing(false)} />
         )}
         {detail && (
           <p className="mt-3 mb-0 text-muted">

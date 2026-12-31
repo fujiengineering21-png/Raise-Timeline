@@ -1,6 +1,7 @@
 package com.raisetimeline.follow;
 
 import com.raisetimeline.common.ApiException;
+import com.raisetimeline.image.ImageUrls;
 import com.raisetimeline.user.UserLookup;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -25,9 +26,13 @@ public class FollowService {
 
     private final UserLookup userLookup;
 
-    public FollowService(FollowMapper followMapper, UserLookup userLookup) {
+    /** 画像のキーから URL を作る（アイコン）。計算だけで、S3 にもデータベースにも聞かない。 */
+    private final ImageUrls imageUrls;
+
+    public FollowService(FollowMapper followMapper, UserLookup userLookup, ImageUrls imageUrls) {
         this.followMapper = followMapper;
         this.userLookup = userLookup;
+        this.imageUrls = imageUrls;
     }
 
     /** フォローする（F-24）。SQL は3回（相手を探す・足す・数える）。 */
@@ -61,7 +66,9 @@ public class FollowService {
         Long nextCursor = hasMore ? page.getLast().followId() : null;
         // 読んだ結果の形を変えるだけ。この中でデータベースは読まない
         return new FollowPage(
-                page.stream().map(row -> FollowUserResponse.from(row, viewerId)).toList(),
+                page.stream()
+                        .map(row -> FollowUserResponse.from(row, viewerId, imageUrls))
+                        .toList(),
                 nextCursor);
     }
 

@@ -3,6 +3,7 @@ package com.raisetimeline.auth;
 import com.raisetimeline.auth.validation.MaxUtf8BytesValidator;
 import com.raisetimeline.common.ApiError;
 import com.raisetimeline.common.ApiException;
+import com.raisetimeline.image.ImageUrls;
 import com.raisetimeline.user.NewUser;
 import com.raisetimeline.user.User;
 import com.raisetimeline.user.UserMapper;
@@ -48,6 +49,9 @@ public class AuthService {
 
     private final Clock clock;
 
+    /** 画像のキーから URL を作る（アイコン）。計算だけで、S3 にもデータベースにも聞かない。 */
+    private final ImageUrls imageUrls;
+
     /** メールアドレスがないときにも比べる、見本のハッシュ。かかる時間で「登録されているか」を見分けられないようにする。 */
     private final String dummyHash;
 
@@ -56,12 +60,14 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             RefreshTokenService refreshTokens,
-            Clock clock) {
+            Clock clock,
+            ImageUrls imageUrls) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokens = refreshTokens;
         this.clock = clock;
+        this.imageUrls = imageUrls;
         this.dummyHash = passwordEncoder.encode("dummy-password-for-timing-1");
     }
 
@@ -148,7 +154,7 @@ public class AuthService {
     @Transactional(readOnly = true)
     public UserResponse me(long userId) {
         return users.findById(userId)
-                .map(UserResponse::from)
+                .map(user -> UserResponse.from(user, imageUrls))
                 .orElseThrow(() ->
                         new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "ログインしてください"));
     }
@@ -167,7 +173,8 @@ public class AuthService {
     private AuthSession session(User user, IssuedRefreshToken refreshToken) {
         AuthToken token = jwtService.issue(user);
         AuthResponse response =
-                new AuthResponse(UserResponse.from(user), token.value(), token.expiresAt());
+                new AuthResponse(
+                        UserResponse.from(user, imageUrls), token.value(), token.expiresAt());
         return new AuthSession(response, refreshToken);
     }
 

@@ -21,6 +21,14 @@
         </constructor>
     </resultMap>
 
+    <!-- 投稿の ID と画像のキー（PostImage）。画像がない行も、ID があるので null にならない -->
+    <resultMap id="postImageMap" type="com.raisetimeline.post.PostImage">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="image_key" javaType="String"/>
+        </constructor>
+    </resultMap>
+
     <sql id="postColumns">
         p.id, p.user_id, u.handle AS author_handle, u.display_name AS author_display_name,
         u.icon_key AS author_icon_key, p.body, p.image_key, p.like_count, p.comment_count,
@@ -81,7 +89,9 @@
 
     <!-- 足して、できた ID を返す（RETURNING）。書き込むので flushCache を付ける -->
     <select id="insert" resultType="_long" flushCache="true" useCache="false">
-        INSERT INTO posts (user_id, body) VALUES (#{userId}, #{body}) RETURNING id
+        INSERT INTO posts (user_id, body, image_key)
+        VALUES (#{userId}, #{body}, #{imageKey,jdbcType=VARCHAR})
+        RETURNING id
     </select>
 
     <select id="findById" resultMap="postRowMap">
@@ -94,14 +104,28 @@
         SELECT user_id FROM posts WHERE id = #{id}
     </select>
 
-    <!-- 本人の行だけを直す（user_id も条件に入れる。N-18）。並び順は ID なので、変わらない（R-308） -->
-    <update id="updateBody">
-        UPDATE posts SET body = #{body}, edited_at = #{now}, updated_at = #{now}
+    <!-- 本人の行を押さえて、今の画像のキーを読む。押さえるので、取引の中で使う -->
+    <select id="lockImage" resultMap="postImageMap" flushCache="true" useCache="false">
+        SELECT id, image_key FROM posts WHERE id = #{id} AND user_id = #{userId} FOR UPDATE
+    </select>
+
+    <!--
+      本人の行だけを直す（user_id も条件に入れる。N-18）。並び順は ID なので、変わらない（R-308）。
+      画像は、差し替える・外すときだけ直す。触れないときに今の値を書き戻すと、
+      同時に別の編集で差し替えた画像を、消した古い画像に戻してしまうため
+    -->
+    <update id="update">
+        UPDATE posts SET body = #{body},
+        <if test="changeImage">image_key = #{imageKey,jdbcType=VARCHAR},</if>
+        edited_at = #{now}, updated_at = #{now}
         WHERE id = #{id} AND user_id = #{userId}
     </update>
 
-    <!-- 本人の行だけを消す。いいね・コメントは、それぞれの表の ON DELETE CASCADE で一緒に消える -->
-    <delete id="delete">
-        DELETE FROM posts WHERE id = #{id} AND user_id = #{userId}
-    </delete>
+    <!--
+      本人の行だけを消し、画像のキーを返す（あとで S3 から消す）。
+      いいね・コメントは、それぞれの表の ON DELETE CASCADE で一緒に消える
+    -->
+    <select id="delete" resultMap="postImageMap" flushCache="true" useCache="false">
+        DELETE FROM posts WHERE id = #{id} AND user_id = #{userId} RETURNING id, image_key
+    </select>
 </mapper>

@@ -8,7 +8,9 @@ import com.raisetimeline.post.PostText;
 import jakarta.validation.constraints.NotEmpty;
 
 /**
- * プロフィールの編集で届く中身（機能定義書 06 の R-604・5章）。アイコン画像は、画像の回で足す。
+ * プロフィールの編集で届く中身（機能定義書 06 の R-604・5章）。
+ * JSON でも、画像を送る形（multipart/form-data の文字の項目）でも、同じ形で受け取る。
+ * アイコン画像は、この中身とは別の項目（icon・removeIcon）で受け取る（ProfileController）。
  *
  * <p>作るときに整え、チェックは整えたあとの値に対して行う。
  *

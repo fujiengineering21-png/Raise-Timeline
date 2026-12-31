@@ -24,14 +24,24 @@ public interface UserMapper {
     Optional<Long> findIdByHandle(@Param("handle") String handle);
 
     /**
+     * 本人のアイコンのキーを読み、行を押さえる（SELECT … FOR UPDATE）。いなければ空。
+     *
+     * <p>アイコンを変える・外すときだけ使う。同時に2回変えても、消す古いアイコンを取り違えないため。
+     */
+    Optional<UserIcon> lockIcon(@Param("id") long id);
+
+    /**
      * 本人の表示名と自己紹介を直して、直したあとの行を返す（F-21）。いなければ空。
      *
-     * <p>ユーザーID・メールアドレス・パスワードは直さない（R-605）。
+     * <p>changeIcon が true のときだけ、アイコンを iconKey にする（null なら外す。R-606）。
+     * ユーザーID・メールアドレス・パスワードは直さない（R-605）。
      */
     Optional<User> updateProfile(
             @Param("id") long id,
             @Param("displayName") String displayName,
             @Param("bio") String bio,
+            @Param("changeIcon") boolean changeIcon,
+            @Param("iconKey") String iconKey,
             @Param("now") Instant now);
 
     /**

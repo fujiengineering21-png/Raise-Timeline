@@ -52,9 +52,27 @@
         SELECT id FROM users WHERE handle = #{handle}
     </select>
 
-    <!-- 本人の行だけを直す（WHERE id = ログインした人）。直したあとの行をそのまま返す（RETURNING） -->
+    <!-- アイコンが null の行も作られるように、id を idArg にする（ほかの列が全部 null でも1件になる） -->
+    <resultMap id="userIconMap" type="com.raisetimeline.user.UserIcon">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="icon_key" javaType="String"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 本人の行を押さえて、今のアイコンのキーを読む。取引が終わるまで、ほかの変更は待つ -->
+    <select id="lockIcon" resultMap="userIconMap" flushCache="true" useCache="false">
+        SELECT id, icon_key FROM users WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <!--
+      本人の行だけを直す（WHERE id = ログインした人）。直したあとの行をそのまま返す（RETURNING）。
+      アイコンは、変えるときだけ書き換える（触れないときは、今のキーのまま）
+    -->
     <select id="updateProfile" resultMap="userMap" flushCache="true" useCache="false">
-        UPDATE users SET display_name = #{displayName}, bio = #{bio}, updated_at = #{now}
+        UPDATE users SET display_name = #{displayName}, bio = #{bio},
+            <if test="changeIcon">icon_key = #{iconKey,jdbcType=VARCHAR},</if>
+            updated_at = #{now}
         WHERE id = #{id}
         RETURNING <include refid="columns"/>
     </select>

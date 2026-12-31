@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import { setAccessToken, setAccountSwitchedHandler, setSessionExpiredHandler } from '../api/client'
+import { resetImageRefresh } from '../lib/imageRefresh'
 import { resetIntersectionObservers, StubIntersectionObserver } from './intersection'
 import { scrollToMock } from './scroll'
 import { server } from './server'
@@ -25,7 +26,10 @@ afterEach(() => {
   document.body.style.overflow = ''
   localStorage.clear()
   resetIntersectionObservers()
+  // 画像の住所の読み直し（1分に1回まで）の時刻を、次のテストへ持ち越さない
+  resetImageRefresh()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   // ブラウザの履歴の印（renderBrowserApp が使う）を、次のテストへ持ち越さない
   window.history.replaceState(null, '', '/')
 })

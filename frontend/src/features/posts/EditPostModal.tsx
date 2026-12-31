@@ -4,6 +4,7 @@ import { ICON_BUTTON } from '../../components/buttonStyles'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/icons'
 import { Modal } from '../../components/Modal'
+import type { ImageChange } from '../../lib/imageFile'
 import { Composer, type ComposerHandle } from './Composer'
 import { updatePost, type Post } from './postApi'
 
@@ -19,6 +20,7 @@ interface EditPostModalProps {
 
 /**
  * 投稿編集モーダル（S-05。画面設計 3.6）。
+ * - 画像を付ける・外す・差し替える（R-307。差し替えは「×」で外してから選ぶ）
  * - 何も変えていないときは「保存」を押せない
  * - 変えたあとに閉じると「変更を捨てますか？」と聞く
  * - Esc・「×」・「キャンセル」・外側で閉じる。保存している間は閉じない
@@ -41,10 +43,10 @@ export function EditPostModal({ post, onSaved, onGone, onClose }: EditPostModalP
     onClose()
   }
 
-  const save = async (body: string) => {
+  const save = async (body: string, image: ImageChange) => {
     setSaving(true)
     try {
-      onSaved(await updatePost(post.id, body))
+      onSaved(await updatePost(post.id, body, image))
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         onGone(error.message)
@@ -81,6 +83,8 @@ export function EditPostModal({ post, onSaved, onGone, onClose }: EditPostModalP
         submitLabel="保存"
         failText="保存できませんでした。もう一度お試しください"
         initialBody={post.body}
+        withImage
+        initialImageUrl={post.imageUrl}
         requireChange
         onSubmit={save}
         onCancel={requestClose}

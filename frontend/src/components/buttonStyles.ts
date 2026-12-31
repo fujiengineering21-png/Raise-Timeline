@@ -24,6 +24,17 @@ export const BUTTON_UNFOLLOW = `${BUTTON_BASE} border-[#fdc9ce] bg-[#fff4f5] tex
 /** 赤いボタン（削除する・捨てる） */
 export const BUTTON_DANGER = `${BUTTON_BASE} border-transparent bg-danger text-white enabled:hover:bg-[#dc1e29]`
 
+const ICON_BUTTON_BASE =
+  'inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-none disabled:cursor-default disabled:opacity-40'
+
 /** 丸いアイコンだけのボタン（…・×・ログアウト） */
-export const ICON_BUTTON =
-  'inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-transparent text-muted enabled:hover:bg-notice enabled:hover:text-primary disabled:cursor-default disabled:opacity-40'
+export const ICON_BUTTON = `${ICON_BUTTON_BASE} bg-transparent text-muted enabled:hover:bg-notice enabled:hover:text-primary`
+
+/**
+ * 入力欄の下の、青いアイコンのボタン（画像を選ぶ。見本の .composer-bar .icon-btn）。
+ * ICON_BUTTON に青を足すと、色の決まりがぶつかるので、別に持つ
+ */
+export const ICON_BUTTON_PRIMARY = `${ICON_BUTTON_BASE} bg-transparent text-primary enabled:hover:bg-notice`
+
+/** 画像の上に重ねる、黒い丸のボタン（画像を外す・大きく出した画像を閉じる。見本の .preview-remove・.viewer-close） */
+export const ICON_BUTTON_ON_IMAGE = `${ICON_BUTTON_BASE} bg-[rgba(15,20,25,0.75)] text-white enabled:hover:bg-[rgba(39,44,48,0.75)]`
