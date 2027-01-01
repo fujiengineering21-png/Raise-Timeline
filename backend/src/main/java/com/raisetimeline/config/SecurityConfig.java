@@ -1,5 +1,6 @@
 package com.raisetimeline.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -28,6 +29,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <li>ログインなしで使えるのは、新規登録・ログイン・出し直し・ログアウトの4つ
  *   <li>この4つでは、届いた JWT を読まない。期限切れの JWT が付いたままでも、
  *       ログインし直したり、出し直したりできるようにするため
+ *   <li>API 仕様書（Swagger UI）は、開いているとき（手元の Mac で bootRun したとき）だけ、
+ *       ログインなしで見られる（GET だけ）。閉じているときは、ほかと同じくログインが要る（初めの値は閉じる）
+ *   <li>仕様書の住所では、届いた JWT を読む。期限切れの JWT を付けて開くと 401 になる
+ *       （Swagger UI の画面は JWT を付けないので、ふつうは起きない）
  * </ul>
  */
 @Configuration
@@ -45,9 +50,31 @@ public class SecurityConfig {
                     PathPatternRequestMatcher.withDefaults()
                             .matcher(HttpMethod.POST, "/api/auth/logout"));
 
+    /** API 仕様書の住所（JSON と Swagger UI の画面）。読むだけなので GET だけ。 */
+    static final RequestMatcher API_DOCS =
+            new OrRequestMatcher(
+                    PathPatternRequestMatcher.withDefaults()
+                            .matcher(HttpMethod.GET, "/v3/api-docs/**"),
+                    PathPatternRequestMatcher.withDefaults()
+                            .matcher(HttpMethod.GET, "/swagger-ui/**"),
+                    PathPatternRequestMatcher.withDefaults()
+                            .matcher(HttpMethod.GET, "/swagger-ui.html"));
+
+    /**
+     * apiDocsEnabled は、仕様書を作る部品（springdoc）と同じ1つの値を読む。
+     * この値は {@link ApiDocsSwitch} が起動の引数だけで決め、必ず true か false になっている。
+     * 値がないときは起動を止める（初めの値で黙って決めると、仕様書と食い違うおそれがあるため）。
+     */
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, JsonSecurityErrorHandler errorHandler) throws Exception {
+            HttpSecurity http,
+            JsonSecurityErrorHandler errorHandler,
+            @Value("${" + ApiDocsSwitch.API_DOCS_ENABLED + "}") boolean apiDocsEnabled)
+            throws Exception {
+        RequestMatcher withoutLogin =
+                apiDocsEnabled
+                        ? new OrRequestMatcher(PUBLIC_ENDPOINTS, API_DOCS)
+                        : PUBLIC_ENDPOINTS;
         http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -56,10 +83,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers(PUBLIC_ENDPOINTS)
-                                .permitAll()
-                                .anyRequest()
-                                .authenticated())
+                        auth.requestMatchers(withoutLogin).permitAll().anyRequest().authenticated())
                 .oauth2ResourceServer(oauth ->
                         oauth.bearerTokenResolver(bearerTokenResolver())
                                 .jwt(Customizer.withDefaults())
@@ -72,8 +96,9 @@ public class SecurityConfig {
     }
 
     /**
-     * 届いた依頼から JWT を取り出す。ログインなしで使える API では取り出さない（null を返す）。
+     * 届いた依頼から JWT を取り出す。ログインなしで使える認証の4つ（PUBLIC_ENDPOINTS）では取り出さない（null を返す）。
      * 取り出すと、期限切れの JWT が付いていたときに、ログインまで 401 になってしまう。
+     * 仕様書の住所（API_DOCS）は、ログインなしで開いていても取り出す。期限切れの JWT が付いていれば 401 になる。
      */
     static BearerTokenResolver bearerTokenResolver() {
         BearerTokenResolver standard = new DefaultBearerTokenResolver();

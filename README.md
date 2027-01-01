@@ -137,6 +137,9 @@ Raise Timeline/
   - APIサーバー：`cd backend` → `./gradlew bootRun`（8080）
   - 画面：`cd frontend` → `npm run dev`（5173）
   - 開くのは http://localhost:5173
+- API 仕様書（Swagger UI）は http://localhost:8080/swagger-ui/index.html
+  - `./gradlew bootRun` で起動したときだけ開く
+  - 説明の日本語は [API設計](docs/API設計.md)
 - 点検
   - APIサーバー：`./gradlew check`
   - 画面：`npm run check`

@@ -1,0 +1,3 @@
+# 起動の途中で設定を決める部品。API 仕様書を開くかを、起動の引数だけで決める（config/ApiDocsSwitch.java）
+org.springframework.boot.EnvironmentPostProcessor=\
+com.raisetimeline.config.ApiDocsSwitch
