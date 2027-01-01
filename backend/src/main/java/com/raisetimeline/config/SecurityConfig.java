@@ -30,7 +30,9 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <li>この4つでは、届いた JWT を読まない。期限切れの JWT が付いたままでも、
  *       ログインし直したり、出し直したりできるようにするため
  *   <li>API 仕様書（Swagger UI）は、開いているとき（手元の Mac で bootRun したとき）だけ、
- *       ログインなしで見られる。閉じているときは、ほかと同じくログインが要る（初めの値は閉じる）
+ *       ログインなしで見られる（GET だけ）。閉じているときは、ほかと同じくログインが要る（初めの値は閉じる）
+ *   <li>仕様書の住所では、届いた JWT を読む。期限切れの JWT を付けて開くと 401 になる
+ *       （Swagger UI の画面は JWT を付けないので、ふつうは起きない）
  * </ul>
  */
 @Configuration
@@ -59,14 +61,15 @@ public class SecurityConfig {
                             .matcher(HttpMethod.GET, "/swagger-ui.html"));
 
     /**
-     * apiDocsEnabled は、仕様書を作る部品（springdoc）と同じ値を読む。
-     * 値がなければ閉じる側（false）にして、仕様書の住所にもログインを求める。
+     * apiDocsEnabled は、仕様書を作る部品（springdoc）と同じ1つの値を読む。
+     * この値は {@link ApiDocsSwitch} が起動の引数だけで決め、必ず true か false になっている。
+     * 値がないときは起動を止める（初めの値で黙って決めると、仕様書と食い違うおそれがあるため）。
      */
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JsonSecurityErrorHandler errorHandler,
-            @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled)
+            @Value("${" + ApiDocsSwitch.API_DOCS_ENABLED + "}") boolean apiDocsEnabled)
             throws Exception {
         RequestMatcher withoutLogin =
                 apiDocsEnabled
@@ -93,8 +96,9 @@ public class SecurityConfig {
     }
 
     /**
-     * 届いた依頼から JWT を取り出す。ログインなしで使える API では取り出さない（null を返す）。
+     * 届いた依頼から JWT を取り出す。ログインなしで使える認証の4つ（PUBLIC_ENDPOINTS）では取り出さない（null を返す）。
      * 取り出すと、期限切れの JWT が付いていたときに、ログインまで 401 になってしまう。
+     * 仕様書の住所（API_DOCS）は、ログインなしで開いていても取り出す。期限切れの JWT が付いていれば 401 になる。
      */
     static BearerTokenResolver bearerTokenResolver() {
         BearerTokenResolver standard = new DefaultBearerTokenResolver();

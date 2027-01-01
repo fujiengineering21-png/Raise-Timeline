@@ -2,6 +2,7 @@ package com.raisetimeline.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -10,15 +11,18 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * API 仕様書（Swagger UI）を開いたとき（手元の Mac で bootRun したとき）を確かめる。
- * bootRun は RAISE_API_DOCS_ENABLED=true を渡す（build.gradle）。ここでは同じ値をテストで渡す。
+ * bootRun は起動の引数 --springdoc.api-docs.enabled=true を渡す（build.gradle）。ここでも同じ引数で起動する。
  */
-@TestPropertySource(properties = "RAISE_API_DOCS_ENABLED=true")
+@SpringBootTest(args = "--springdoc.api-docs.enabled=true")
 class ApiDocsOpenIntegrationTest extends ApiIntegrationTest {
 
     private ResultActions apiDocs() throws Exception {
@@ -73,6 +77,25 @@ class ApiDocsOpenIntegrationTest extends ApiIntegrationTest {
     @DisplayName("短い住所 /swagger-ui.html は、Swagger UI の画面へ移る")
     void redirectsShortUrlToSwaggerUi() throws Exception {
         mockMvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+        "POST, /v3/api-docs",
+        "PUT, /v3/api-docs",
+        "PATCH, /v3/api-docs",
+        "DELETE, /v3/api-docs",
+        "POST, /v3/api-docs/swagger-config",
+        "POST, /swagger-ui/index.html",
+        "DELETE, /swagger-ui/index.html",
+        "POST, /swagger-ui.html"
+    })
+    @DisplayName("ログインなしで通すのは見る操作（GET）だけ。ほかの操作は、仕様書の住所でも 401")
+    void onlyGetIsOpenWithoutLogin(String method, String url) throws Exception {
+        // 通していたら、仕様書の部品まで届いて 405（その操作はない）になる。401 なら、手前で止まっている
+        mockMvc.perform(request(HttpMethod.valueOf(method), url))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
     }
 
     @Test

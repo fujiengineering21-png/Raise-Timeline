@@ -56,9 +56,11 @@ tasks.named('test') {
 }
 
 // 手元の Mac で ./gradlew bootRun で動かすときだけ、API 仕様書（Swagger UI）を開く。
-// 公開するとき（java -jar で起動）は、この値がないので閉じたまま（application.properties）
+// 起動の引数で渡す（.env や環境変数では開かない。config/ApiDocsSwitch.java）
+// 公開するとき（java -jar で起動）は、この引数がないので閉じたまま
+// ./gradlew bootRun --args='…' と書くと、この引数が置き換わって閉じる
 tasks.named('bootRun') {
-	environment 'RAISE_API_DOCS_ENABLED', 'true'
+	args '--springdoc.api-docs.enabled=true'
 }
 
 // 書式の点検（画面側の Prettier にあたる）。直すときは ./gradlew spotlessApply

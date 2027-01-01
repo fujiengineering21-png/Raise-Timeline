@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 
 /**
- * API 仕様書（Swagger UI）を閉じたとき（初めの値。公開するときに java -jar で起動したとき）を確かめる。
+ * API 仕様書（Swagger UI）を閉じたとき（起動の引数なし。公開するときに java -jar で起動したとき）を確かめる。
  * 仕様書の住所も、ほかの API と同じくログインが要り、ログインしても仕様書は出ない。
  */
 class ApiDocsClosedIntegrationTest extends ApiIntegrationTest {
