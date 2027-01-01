@@ -1,5 +1,6 @@
 package com.raisetimeline.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -28,6 +29,8 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
  *   <li>ログインなしで使えるのは、新規登録・ログイン・出し直し・ログアウトの4つ
  *   <li>この4つでは、届いた JWT を読まない。期限切れの JWT が付いたままでも、
  *       ログインし直したり、出し直したりできるようにするため
+ *   <li>API 仕様書（Swagger UI）は、開いているとき（手元の Mac で bootRun したとき）だけ、
+ *       ログインなしで見られる。閉じているときは、ほかと同じくログインが要る（初めの値は閉じる）
  * </ul>
  */
 @Configuration
@@ -45,9 +48,30 @@ public class SecurityConfig {
                     PathPatternRequestMatcher.withDefaults()
                             .matcher(HttpMethod.POST, "/api/auth/logout"));
 
+    /** API 仕様書の住所（JSON と Swagger UI の画面）。読むだけなので GET だけ。 */
+    static final RequestMatcher API_DOCS =
+            new OrRequestMatcher(
+                    PathPatternRequestMatcher.withDefaults()
+                            .matcher(HttpMethod.GET, "/v3/api-docs/**"),
+                    PathPatternRequestMatcher.withDefaults()
+                            .matcher(HttpMethod.GET, "/swagger-ui/**"),
+                    PathPatternRequestMatcher.withDefaults()
+                            .matcher(HttpMethod.GET, "/swagger-ui.html"));
+
+    /**
+     * apiDocsEnabled は、仕様書を作る部品（springdoc）と同じ値を読む。
+     * 値がなければ閉じる側（false）にして、仕様書の住所にもログインを求める。
+     */
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, JsonSecurityErrorHandler errorHandler) throws Exception {
+            HttpSecurity http,
+            JsonSecurityErrorHandler errorHandler,
+            @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled)
+            throws Exception {
+        RequestMatcher withoutLogin =
+                apiDocsEnabled
+                        ? new OrRequestMatcher(PUBLIC_ENDPOINTS, API_DOCS)
+                        : PUBLIC_ENDPOINTS;
         http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -56,10 +80,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth ->
-                        auth.requestMatchers(PUBLIC_ENDPOINTS)
-                                .permitAll()
-                                .anyRequest()
-                                .authenticated())
+                        auth.requestMatchers(withoutLogin).permitAll().anyRequest().authenticated())
                 .oauth2ResourceServer(oauth ->
                         oauth.bearerTokenResolver(bearerTokenResolver())
                                 .jwt(Customizer.withDefaults())
